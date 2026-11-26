@@ -19,7 +19,10 @@ Single-file WPF toolbox (Windows PowerShell 5.1 / pwsh). `src/` is the source of
 - every entry in `src/assets/logos.ps1` is either a brand mark (`Color` + `Data`) or a monogram (`Mono`), and every `Logo = "X"` in `registry.ps1` names an entry that exists;
 - every `Register-Module "K" … $Modules["M"]` points at a `$Modules["M"] =` definition that exists, and no key is registered twice. A registration pointing at a missing module is the nastiest failure of the lot: the card renders, clicks, and only then reports "Unknown action". Modules defined but never registered are reported as a note, not a failure.
 
-Output is CRLF, UTF-8 without BOM. There are no tests, linters, or CI — `-Verify` is the check.
+Output is CRLF, UTF-8 without BOM. `.\Compile.ps1 -Verify` is the fast gate; `.\Compile.ps1 -Tests` also runs
+`tests/Test-Fmk.ps1`, which covers what wiring validation cannot (encoding round-trips, risk-metadata contract,
+window sizing, and that `-Verify` itself passes). Run `-Tests` before committing UI or registry changes — it
+catches things `-Verify` does not, e.g. renamed `Group` labels and window dimensions. There is no CI.
 
 ## Architecture (load order matters)
 
@@ -45,4 +48,4 @@ Output is CRLF, UTF-8 without BOM. There are no tests, linters, or CI — `-Veri
 ## Runtime notes
 
 - Requires Windows + STA + admin; the script self-elevates in one relaunch (`$env:FMK_RELAUNCHED` is the loop guard, inherited for the `irm | iex` path). `powershell.exe` is the fallback when a host rejects `-STA`.
-- State dir is `C:\FreeMixKit` (`temp/`, `logs/`, `downloads/`); session log is append-only (don't add `-Force`), module results export to CSV on window close.
+- State dir is `%TEMP%\FreeMixKit` (`temp/`, `logs/`, `downloads/`) -- the Windows temp folder; never a folder at the drive root; session log is append-only (don't add `-Force`), module results export to CSV on window close.

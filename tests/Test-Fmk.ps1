@@ -194,8 +194,12 @@ Assert-Test ($monoRefs.Count -le 1) 'grid has no initial-letter substitutes (exc
 # 7. Categories consolidated ------------------------------------------------------
 $groups = @([regex]::Matches($registry, '(?m)^\s*Group\s*=\s*"([^"]+)"') |
     ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
-$expectedGroups = @('Browsers', 'Messaging', 'Media', 'File Sharing & Downloads',
-    'Development', 'Video & Image Tools', 'Gaming', 'System & Maintenance', 'Productivity')
+# Group labels are also the Software page's chips, so they are kept short
+# enough for the chip row to hold all of them: the former
+# "Video & Image Tools" / "System & Maintenance" / "File Sharing & Downloads"
+# wrapped a chip onto a second line on its own.
+$expectedGroups = @('Browsers', 'Messaging', 'Media', 'File Sharing',
+    'Development', 'Video & Image', 'Gaming', 'Maintenance', 'Productivity')
 foreach ($g in $expectedGroups) {
     Assert-Test ($groups -contains $g) "category group present: $g"
 }
@@ -206,7 +210,10 @@ $wm = [regex]::Match($xaml, 'Height="(\d+)" Width="(\d+)"')
 Assert-Test ($wm.Success) 'window dimensions declared'
 if ($wm.Success) {
     $h = [int]$wm.Groups[1].Value; $w = [int]$wm.Groups[2].Value
-    Assert-Test (($w -ge 1140 -and $w -le 1240) -and ($h -ge 780 -and $h -le 840)) 'window slightly larger, not excessive' "${w}x${h}"
+    # Wide enough for six tile columns, and no taller than a 1366x768 screen's
+    # work area (~720px with the taskbar), which the XAML must not exceed or the
+    # window opens partly off-screen before the work-area clamp runs.
+    Assert-Test (($w -ge 1140 -and $w -le 1300) -and ($h -ge 640 -and $h -le 720)) 'window sized for a 768p screen and six tile columns' "${w}x${h}"
 }
 $bootText = Read-FileText (Join-Path $Src 'functions\07-boot.ps1')
 Assert-Test ($bootText.Contains('WorkArea')) 'window clamped to work area'

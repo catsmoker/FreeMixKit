@@ -50,8 +50,13 @@ $FmkRepoUrl = "https://github.com/catsmoker/FreeMixKit"
 $MSGameBarFixScriptUrl = "https://raw.githubusercontent.com/ajw0/ms-gamebar-fix/refs/heads/main/ms-gamebar-fix.ps1"
 $WinUtilLatestScriptUrl = "https://christitus.com/win"
 $WinUtilLegacyWindows10ScriptUrl = "https://github.com/ChrisTitusTech/winutil/releases/download/25.10.06/Winutil.ps1"
-$AppVersion = "7"
-$DataRoot = "C:\FreeMixKit"
+$AppVersion = "8"
+# State lives under the user's temp folder rather than a bespoke folder at
+# the root of the system drive: none of it (scratch copies, session log,
+# download cache) needs to survive a Windows clean-up, and creating
+# C:\<name> is intrusive. GetTempPath honours TEMP, so the location stays
+# redirectable without touching this script.
+$DataRoot = Join-Path ([System.IO.Path]::GetTempPath()) "FreeMixKit"
 $DataTemp = Join-Path $DataRoot "temp"
 $DataLogs = Join-Path $DataRoot "logs"
 $DataDownloads = Join-Path $DataRoot "downloads"
@@ -69,6 +74,20 @@ foreach ($p in @($DataRoot, $DataTemp, $DataLogs, $DataDownloads)) {
 # would truncate the live session log each time.
 if (-not (Test-Path -LiteralPath $SessionLogPath)) {
     New-Item -ItemType File -Path $SessionLogPath | Out-Null
+}
+else {
+    # Rotate once past 2 MB, keeping a single previous file. The log is
+    # append-only by design, so without this it grows for as long as the folder
+    # survives. Library mode re-runs this on every module, hence the cheap
+    # length check first.
+    try {
+        if ((Get-Item -LiteralPath $SessionLogPath -ErrorAction Stop).Length -gt 2MB) {
+            Move-Item -LiteralPath $SessionLogPath -Destination "$SessionLogPath.1" -Force -ErrorAction Stop
+            New-Item -ItemType File -Path $SessionLogPath | Out-Null
+            Write-Host "Session log rotated to $SessionLogPath.1" -ForegroundColor DarkGray
+        }
+    }
+    catch { }
 }
 
 $dataItem = Get-Item $DataRoot -Force
@@ -171,7 +190,12 @@ $ErrorActionPreference = "Stop"
 # ==============================================================================
 $SysInfo = @{
     OS  = (Get-CimInstance Win32_OperatingSystem).Caption
-    CPU = (Get-CimInstance Win32_Processor).Name
+    # Win32_Processor.Name and Caption come back from WMI padded to a fixed
+    # field width, so the log line rendered as "...Processor              |
+    # RAM:" with a dead gap before the pipe. Trim at the source: the string is
+    # composed into one line in 07-boot.ps1 and into the Share Logs report, so
+    # trimming here fixes both.
+    CPU = "$((Get-CimInstance Win32_Processor).Name)".Trim()
     RAM = "{0:N1} GB" -f ((Get-CimInstance Win32_PhysicalMemory | Measure-Object -Property Capacity -Sum).Sum / 1GB)
 }
 

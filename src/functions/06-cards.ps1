@@ -59,30 +59,34 @@ $FmkGridCategories = @('Software')
 # button, so the height budget covers the logo, the name, and the description
 # only. The mark is deliberately large against the tile (26px art in a 38px box
 # on a 152px tile) so icons stay recognizable at five columns.
-$FmkTileWidth = 152
-$FmkTileHeight = 140
+$FmkTileWidth = 144
+$FmkTileHeight = 122
 $FmkTileMargin = 5
-$FmkLogoSize = 26
+$FmkLogoSize = 24
 
 # Content height budget inside a tile, in device-independent pixels, with the
-# TileButton template's 8px padding on each side already subtracted -- the tile
-# is 140 tall, so 124 is available:
+# TileButton template's 6px padding on each side already subtracted -- the tile
+# is 122 tall, so 110 is available:
 #
-#     38  logo box
-#      6  gap
-#     32  name          (two lines at 12px)
+#     34  logo box      (24px art)
 #      4  gap
-#     32  description   (two lines at 11px)
+#     32  name          (two lines at 12px)
+#      3  gap
+#     30  description   (two lines at 11px)
 #    ---
-#    112, against 124 available -- the remainder is slack for descenders and
+#    103, against 110 available -- the remainder is slack for descenders and
 #    the risk-badge overlay, which floats above the content and shifts nothing.
+#
+# Compact on purpose: a full Software catalogue has to be browsed with as
+# little scrolling as possible, so each row is 18px shorter than the previous
+# 140px tile while both text lines stay unclipped.
 #
 # A name longer than two lines or a description longer than two is clipped
 # (with an ellipsis) rather than allowed to stretch the tile, which is what
 # keeps the grid regular. Keep Software descriptions under about 48 characters
 # and labels under about 24.
 $FmkTileNameHeight = 32
-$FmkTileDescriptionHeight = 32
+$FmkTileDescriptionHeight = 30
 
 function Get-FmkModuleKeys {
     <# Module keys for a category, in registration order. #>
@@ -324,7 +328,7 @@ function New-FmkRiskBadge {
 
     $badgeText = New-Object System.Windows.Controls.TextBlock
     $badgeText.Text = $Meta.Risk
-    $badgeText.FontSize = 10
+    $badgeText.FontSize = 9
     $badgeText.FontWeight = [System.Windows.FontWeights]::SemiBold
     # FmkBg rather than white: the risk fills are bright in the dark theme and
     # dark in the light one, and FmkBg is the inverse of both, so one lookup
@@ -422,7 +426,7 @@ function New-FmkCard {
     $desc.Text = $meta.Description
     $desc.FontSize = 12
     $desc.TextWrapping = [System.Windows.TextWrapping]::Wrap
-    $desc.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
+    $desc.Margin = New-Object System.Windows.Thickness(0, 3, 0, 0)
     if ($resources.Contains('FmkFgMuted')) { $desc.Foreground = $resources['FmkFgMuted'] }
     [void]$left.Children.Add($desc)
 
@@ -551,7 +555,7 @@ function New-FmkTile {
     $name.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
     $name.TextAlignment = [System.Windows.TextAlignment]::Center
     $name.Height = $FmkTileNameHeight
-    $name.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
+    $name.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
     [void]$stack.Children.Add($name)
 
     $desc = New-Object System.Windows.Controls.TextBlock
@@ -561,7 +565,7 @@ function New-FmkTile {
     $desc.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
     $desc.TextAlignment = [System.Windows.TextAlignment]::Center
     $desc.Height = $FmkTileDescriptionHeight
-    $desc.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
+    $desc.Margin = New-Object System.Windows.Thickness(0, 3, 0, 0)
     if ($resources.Contains('FmkFgMuted')) { $desc.Foreground = $resources['FmkFgMuted'] }
     [void]$stack.Children.Add($desc)
 
@@ -571,6 +575,12 @@ function New-FmkTile {
     if ($badge) {
         $badge.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
         $badge.VerticalAlignment = [System.Windows.VerticalAlignment]::Top
+        # The Pill style reserves 8px on the right to separate a badge from the
+        # Run button on a list card. A tile has no button there, and that 8px
+        # put the pill's left edge over the centred logo box (measured: badge
+        # x 81..126 vs logo x 55..89, an 8px bite out of the mark). Dropping the
+        # margin in the tile only moves it clear.
+        $badge.Margin = New-Object System.Windows.Thickness(0)
         [void]$root.Children.Add($badge)
     }
 
@@ -819,8 +829,9 @@ function Apply-FmkFilter {
     $term = ''
     if ($Sync.SearchBox.Text) { $term = $Sync.SearchBox.Text.Trim().ToLowerInvariant() }
 
+    $isGridPage = Test-FmkGridCategory -Category $category
     $group = $null
-    if ($Sync.SoftwareGroup -and (Test-FmkGridCategory -Category $category)) {
+    if ($Sync.SoftwareGroup -and $isGridPage) {
         $group = $Sync.SoftwareGroup
     }
 
@@ -852,7 +863,13 @@ function Apply-FmkFilter {
 
         # A heading with nothing under it is noise, so it goes with its entries.
         # Collapsed rather than hidden so it takes no space in the StackPanel.
-        $section.Heading.Visibility = if ($hits -gt 0) {
+        #
+        # Grid pages hide headings entirely while every group is on screen: the
+        # chips above already name the groups, and a full catalogue carries ten
+        # of them, which was ~240px of nothing but scrolling. Filtering to one
+        # group is the case where a heading still earns its line.
+        $showHeading = if ($isGridPage) { ($hits -gt 0) -and [bool]$group } else { $hits -gt 0 }
+        $section.Heading.Visibility = if ($showHeading) {
             [System.Windows.Visibility]::Visible
         }
         else {

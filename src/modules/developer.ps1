@@ -238,22 +238,19 @@ $Modules["Dev_BibataCursor"] = {
 # ------------------------------------------------------------------------------
 # Game runtimes
 # ------------------------------------------------------------------------------
-$Modules["Dev_GameRuntimes"] = {
-    # DirectX and XNA were part of the old bundle but are not development tools,
-    # so they get their own entry instead of being folded into one of the
-    # component modules.
-    Write-Log "Installing game runtimes (DirectX, XNA)..." "Info"
-    Ensure-WingetInstalled
+# DirectX and XNA were one card ("Game Runtimes"); they are separate packages
+# with separate installers and separate failure modes, so each gets its own
+# card. Neither may install the other's runtime.
+$Modules["Dev_DirectX"] = {
+    Write-Log "Installing DirectX End-User Runtime..." "Info"
+    Install-FmkCatalogApp -Label "DirectX" -WingetId "Microsoft.DirectX" `
+        -FallbackUrl "https://www.microsoft.com/en-us/download/details.aspx?id=35"
+    Write-Log "DirectX done." "Success"
+}
 
-    foreach ($gid in @("Microsoft.DirectX", "Microsoft.XNARedist")) {
-        try {
-            Write-Log "Installing game runtime: $gid" "Info"
-            Install-WingetPackage -Id $gid
-        }
-        catch {
-            Write-Log "Failed game runtime '$gid': $($_.Exception.Message)" "Error"
-        }
-    }
-
-    Write-Log "Game runtimes done." "Success"
+$Modules["Dev_XNA"] = {
+    Write-Log "Installing XNA Framework Redistributable..." "Info"
+    Install-FmkCatalogApp -Label "XNA Framework" -WingetId "Microsoft.XNARedist" `
+        -FallbackUrl "https://www.microsoft.com/en-us/download/details.aspx?id=20914"
+    Write-Log "XNA Framework done." "Success"
 }

@@ -12,16 +12,22 @@
 .PARAMETER Verify
     Run all build validations and report, but do not write w.ps1.
 
+.PARAMETER Tests
+    Also run tests\Test-Fmk.ps1 after the build. Opt-in: it launches PowerShell
+    subprocesses and takes about a minute, while -Verify stays fast.
+
 .PARAMETER OutputPath
     Override the output file. Defaults to w.ps1 beside this script.
 
 .EXAMPLE
     .\Compile.ps1
     .\Compile.ps1 -Verify
+    .\Compile.ps1 -Tests
 #>
 [CmdletBinding()]
 param(
     [switch]$Verify,
+    [switch]$Tests,
     [string]$OutputPath
 )
 
@@ -364,7 +370,7 @@ if ($problems.Count -gt 0) {
 
 Write-Host '  validation: ok' -ForegroundColor Green
 
-if ($Verify) {
+if ($Verify -and -not $Tests) {
     Write-Host ''
     Write-Host 'Verify only; no output written.' -ForegroundColor Yellow
     exit 0
@@ -434,3 +440,28 @@ Write-Host ''
 Write-Host "Wrote $OutputPath" -ForegroundColor Green
 Write-Host "  $lineCount lines, $sizeKb KB"
 Write-Host "  build: $stamp"
+
+# ------------------------------------------------------------------------------
+# Behaviour tests (opt-in)
+# ------------------------------------------------------------------------------
+# These are the checks that wiring validation cannot make: they exercise
+# encoding round-trips, the risk metadata contract, window sizing, and that
+# -Verify itself passes. They live in tests/ because they spawn PowerShell
+# subprocesses and take about a minute.
+if ($Tests) {
+    $testScript = Join-Path $Root 'tests\Test-Fmk.ps1'
+    if (-not (Test-Path -LiteralPath $testScript)) {
+        Write-Host ''
+        Write-Host 'Tests requested but tests\Test-Fmk.ps1 is missing.' -ForegroundColor Red
+        exit 1
+    }
+    Write-Host ''
+    Write-Host 'Running tests\Test-Fmk.ps1' -ForegroundColor Cyan
+    & $testScript
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host ''
+        Write-Host "Tests failed (exit $LASTEXITCODE)." -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
+    Write-Host 'Tests passed.' -ForegroundColor Green
+}

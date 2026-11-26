@@ -30,6 +30,31 @@ $FmkLogColorKeys = @{
 # Bounded so a chatty module cannot grow the document without limit.
 $FmkMaxLogLines = 2000
 
+# Console pane heights. Collapsed keeps the OUTPUT header strip (and its
+# chevron) visible so the log can be re-opened; expanded restores the full pane.
+$FmkConsoleExpandedHeight = 150
+$FmkConsoleCollapsedHeight = 32
+
+function Set-FmkConsoleExpanded {
+    <#
+        The single writer for the console pane's height and chevron. Used by the
+        boot default (collapsed) and by the LogToggle click handler.
+
+        The row height is what sizes the pane: collapsing the RichTextBox alone
+        would leave the row standing there empty.
+    #>
+    param(
+        [Parameter(Mandatory)][bool]$Expanded,
+        [Parameter(Mandatory)]$Sync
+    )
+
+    $row = $Sync.RootGrid.RowDefinitions[2]
+    $height = if ($Expanded) { $FmkConsoleExpandedHeight } else { $FmkConsoleCollapsedHeight }
+    $row.Height = New-Object System.Windows.GridLength($height)
+    # Up arrow while collapsed: the button offers to open the pane.
+    $Sync.LogToggle.Content = if ($Expanded) { [string][char]0x25BC } else { [string][char]0x25B2 }
+}
+
 function Invoke-FmkUiAction {
     <#
         Runs one of the UI-thread delegates from wherever we happen to be.

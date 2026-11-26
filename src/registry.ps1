@@ -110,20 +110,29 @@ Register-Module "AdobeCC" "Adobe Creative Cloud" "Installs Adobe Creative Cloud 
     RiskReviewed    = "2026-10-16"
 }
 
-Register-Module "GenP" "GenP (Adobe Patcher)" "Downloads and runs GenP to patch Adobe apps." $Modules["GenP"] "High" @{
+Register-Module "GenP" "GenP (Adobe Patcher)" "Pick a source in the card's dropdown, then downloads and runs that source's latest GenP build to patch Adobe apps." $Modules["GenP"] "High" @{
     RequiresNetwork = $true
     Category        = "Activation"
     Group           = "Adobe"
     ActionLabel     = "Run"
-    ConfirmMessage  = "GenP patches Adobe apps outside Adobe licensing.`nThis may violate Adobe terms or local law. Builds come from community mirrors (unverified executables) and patching requires admin. Continue only where legal and at your own risk."
-    RiskReason      = "Unverified GenP executable from mirrors; patches Adobe licensing."
+    ConfirmMessage  = "GenP patches Adobe apps outside Adobe licensing.`nThis may violate Adobe terms or local law. Builds come from community mirrors and release feeds (unverified executables) and patching requires admin. Continue only where legal and at your own risk."
+    # Drives the inline dropdown on the card (New-FmkCard). The selected
+    # entry's Url is parked on $sync as "Selection_GenP" and read back by the
+    # module body; the three values are source keys, not links. The two
+    # release feeds resolve their latest release at run time.
+    DropdownItems   = @(
+        @{ Name = 'Original (dbzer0 guide)'; Url = 'original' }
+        @{ Name = 'TheMythologist (GitHub)'; Url = 'themythologist' }
+        @{ Name = 'codefloe (community)'; Url = 'codefloe' }
+    )
+    RiskReason      = "Unverified GenP executable from mirrors or release feeds; patches Adobe licensing."
     RiskTechnical   = "High: runs an unverified third-party patcher that modifies installed Adobe software."
-    RiskSource      = "Low-medium: community mirrors, executable provenance varies per release."
+    RiskSource      = "Low-medium: community mirrors and third-party release feeds, executable provenance varies per release."
     RiskPrivacy     = "Unknown: closed patcher; no independent audit claimed."
     RiskLicense     = "High: use outside Adobe terms may violate license or law."
     RiskPrivileges  = "Requires admin; modifies installed applications."
-    RiskEvidence    = "https://wiki.dbzer0.com/genp-guides/guide/"
-    RiskReviewed    = "2026-10-16"
+    RiskEvidence    = "https://wiki.dbzer0.com/genp-guides/guide/ | https://github.com/TheMythologist/GenP/releases | https://codefloe.com/RegardlessSomewhere/GenP/releases"
+    RiskReviewed    = "2026-11-26"
 }
 
 Register-Module "AdobeUninstall" "Adobe Uninstall" "Downloads and launches Adobe's official Creative Cloud Cleaner Tool." $Modules["AdobeUninstall"] "Low" @{
@@ -313,7 +322,7 @@ Register-Module "Dev_NotepadPlusPlus" "Notepad++" "Notepad++ text editor." $Modu
 Register-Module "Dev_FileConverter" "File Converter" "Right-click file format conversion." $Modules["Dev_FileConverter"] "None" @{
     RequiresNetwork = $true
     Category        = "Software"
-    Group           = "Video & Image Tools"
+    Group           = "Video & Image"
     ActionLabel     = "Install"
     Logo            = "Dev_FileConverter"
 }
@@ -321,7 +330,7 @@ Register-Module "Dev_FileConverter" "File Converter" "Right-click file format co
 Register-Module "App_HandBrake" "HandBrake" "Video transcoding tool." $Modules["App_HandBrake"] "None" @{
     RequiresNetwork = $true
     Category        = "Software"
-    Group           = "Video & Image Tools"
+    Group           = "Video & Image"
     ActionLabel     = "Install"
     Logo            = "App_HandBrake"
 }
@@ -329,20 +338,29 @@ Register-Module "App_HandBrake" "HandBrake" "Video transcoding tool." $Modules["
 Register-Module "App_Blender" "Blender" "3D creation suite: modeling, sculpting, animation, rendering." $Modules["App_Blender"] "None" @{
     RequiresNetwork = $true
     Category        = "Software"
-    Group           = "Video & Image Tools"
+    Group           = "Video & Image"
     ActionLabel     = "Install"
     Logo            = "App_Blender"
 }
 
 # DirectX and XNA were part of the old bundle but belong to gaming rather than
-# development, so they get their own entry instead of being folded into one of
-# the component modules above.
-Register-Module "Dev_GameRuntimes" "Game Runtimes" "DirectX and XNA runtimes for older games." $Modules["Dev_GameRuntimes"] "None" @{
+# development, so they get their own entries instead of being folded into one of
+# the component modules above. They were one "Game Runtimes" card before; the
+# two runtimes install independently, so they are two cards now.
+Register-Module "Dev_DirectX" "DirectX (End-User Runtime)" "DirectX end-user runtime components for older games." $Modules["Dev_DirectX"] "None" @{
     RequiresNetwork = $true
     Category        = "Software"
     Group           = "Gaming"
     ActionLabel     = "Install"
-    Logo            = "Dev_GameRuntimes"
+    Logo            = "Dev_DirectX"
+}
+
+Register-Module "Dev_XNA" "XNA Framework" "XNA Framework Redistributable for XNA-built games." $Modules["Dev_XNA"] "None" @{
+    RequiresNetwork = $true
+    Category        = "Software"
+    Group           = "Gaming"
+    ActionLabel     = "Install"
+    Logo            = "Dev_XNA"
 }
 
 Register-Module "App_Steam" "Steam" "PC gaming platform." $Modules["App_Steam"] "None" @{
@@ -359,7 +377,7 @@ Register-Module "App_Steam" "Steam" "PC gaming platform." $Modules["App_Steam"] 
 Register-Module "MemReduct" "Mem Reduct" "Lightweight memory cleaner." $Modules["MemReduct"] "None" @{
     RequiresNetwork = $true
     Category        = "Software"
-    Group           = "System & Maintenance"
+    Group           = "Maintenance"
     ActionLabel     = "Install"
     Logo            = "App_MemReduct"
     Verify          = { Test-WingetPackageInstalled -Id "Henry++.MemReduct" }
@@ -368,7 +386,7 @@ Register-Module "MemReduct" "Mem Reduct" "Lightweight memory cleaner." $Modules[
 Register-Module "WinMemoryCleaner" "WinMemoryCleaner" "One-click RAM optimization." $Modules["WinMemoryCleaner"] "None" @{
     RequiresNetwork = $true
     Category        = "Software"
-    Group           = "System & Maintenance"
+    Group           = "Maintenance"
     ActionLabel     = "Install"
     Logo            = "App_WinMemoryCleaner"
     Verify          = { Test-WingetPackageInstalled -Id "IgorMundstein.WinMemoryCleaner" }
@@ -377,7 +395,7 @@ Register-Module "WinMemoryCleaner" "WinMemoryCleaner" "One-click RAM optimizatio
 Register-Module "App_BCUninstaller" "BCUninstaller" "Bulk program uninstaller." $Modules["App_BCUninstaller"] "Low" @{
     RequiresNetwork = $true
     Category        = "Software"
-    Group           = "System & Maintenance"
+    Group           = "Maintenance"
     ActionLabel     = "Install"
     Logo            = "App_BCUninstaller"
     RiskReason      = "Install is safe; bulk use can remove much at once, review before use."
@@ -503,7 +521,7 @@ Register-Module "App_LibreWolf" "LibreWolf" "Privacy-focused Firefox fork with u
 Register-Module "App_LocalSend" "LocalSend" "Local-network file transfer." $Modules["App_LocalSend"] "None" @{
     RequiresNetwork = $true
     Category        = "Software"
-    Group           = "File Sharing & Downloads"
+    Group           = "File Sharing"
     ActionLabel     = "Install"
     Logo            = "App_LocalSend"
 }
@@ -511,7 +529,7 @@ Register-Module "App_LocalSend" "LocalSend" "Local-network file transfer." $Modu
 Register-Module "App_QBittorrent" "qBittorrent" "Open-source torrent client." $Modules["App_QBittorrent"] "None" @{
     RequiresNetwork = $true
     Category        = "Software"
-    Group           = "File Sharing & Downloads"
+    Group           = "File Sharing"
     ActionLabel     = "Install"
     Logo            = "App_QBittorrent"
 }

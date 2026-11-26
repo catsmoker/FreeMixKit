@@ -157,6 +157,61 @@ function Set-FmkTitleBar {
     }
 }
 
+function Get-FmkUiStatePath {
+    <# Where the window remembers itself. State root is the temp folder, so this
+       is scratch data that a Windows clean-up may reclaim -- losing it only
+       costs one launch at the default size and page. #>
+    if (-not $DataRoot) { return $null }
+    return (Join-Path $DataRoot 'ui-state.json')
+}
+
+function Get-FmkUiState {
+    <# Saved {width,height,page}, or an empty hashtable when absent/unreadable. #>
+    $path = Get-FmkUiStatePath
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { return @{} }
+    try {
+        $data = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json
+        $state = @{}
+        if ($data.width) { $state['width'] = [double]$data.width }
+        if ($data.height) { $state['height'] = [double]$data.height }
+        if ($data.page) { $state['page'] = [string]$data.page }
+        return $state
+    }
+    catch {
+        # A corrupt file must not stop the app from opening.
+        return @{}
+    }
+}
+
+function Save-FmkUiState {
+    <# Persists the window size and the open page. Never throws: a read-only or
+       full temp folder is not worth failing a shutdown over. #>
+    param([Parameter(Mandatory)]$Sync)
+
+    try {
+        $path = Get-FmkUiStatePath
+        if (-not $path) { return }
+        $window = $Sync.FmkWindow
+        $width = $window.Width
+        $height = $window.Height
+        # A maximized window reports the screen size; storing that would make
+        # the next launch open "maximized" as a fixed window with no way back.
+        if ($window.WindowState -ne [System.Windows.WindowState]::Normal) {
+            if ($window.RestoreBounds.Width -gt 0) {
+                $width = $window.RestoreBounds.Width
+                $height = $window.RestoreBounds.Height
+            }
+        }
+        $payload = [ordered]@{
+            width  = [int][math]::Round($width)
+            height = [int][math]::Round($height)
+            page   = [string]$Sync.ActiveCategory
+        }
+        ($payload | ConvertTo-Json -Compress) | Set-Content -LiteralPath $path -Encoding UTF8 -Force
+    }
+    catch { }
+}
+
 function Initialize-FmkUi {
     param(
         [Parameter(Mandatory)][string]$Xaml,
@@ -197,7 +252,18 @@ function Initialize-FmkUi {
 
     Build-FmkNav -Sync $sync
     Build-FmkCards -Sync $sync
-    Set-FmkPage -Category $FmkCategories[0] -Sync $sync
+
+    # Restore the last window size and page. The size is clamped to the XAML
+    # minimums as well as to the screen, so a state file written on a big
+    # monitor cannot force a window that will not fit here.
+    $state = Get-FmkUiState
+    if ($state['width'] -and $state['height']) {
+        $window.Width = [math]::Max($window.MinWidth, $state['width'])
+        $window.Height = [math]::Max($window.MinHeight, $state['height'])
+    }
+    $startPage = $FmkCategories[0]
+    if ($state['page'] -and ($FmkCategories -contains $state['page'])) { $startPage = $state['page'] }
+    Set-FmkPage -Category $startPage -Sync $sync
     try { Update-FmkInstallButton -Sync $sync } catch { }
 
     # --- chrome events --------------------------------------------------------
@@ -226,9 +292,6 @@ function Initialize-FmkUi {
                     Request-FmkTaskCancel -Sync $global:sync
                 })
         }
-        if ($sync.RiskHelpButton) {
-            $sync.RiskHelpButton.Add_Click({ Show-FmkRiskHelp })
-        }
         if ($sync.GlobalRiskHelpButton) {
             $sync.GlobalRiskHelpButton.Add_Click({ Show-FmkRiskHelp })
         }
@@ -251,26 +314,34 @@ function Initialize-FmkUi {
                 if ($this.Height -gt $area.Height) { $this.Height = $area.Height }
                 if ($this.MaxWidth -gt $area.Width -or $this.MaxWidth -le 0) { $this.MaxWidth = $area.Width }
                 if ($this.MaxHeight -gt $area.Height -or $this.MaxHeight -le 0) { $this.MaxHeight = $area.Height }
+
+                # Center explicitly AFTER the clamp. WindowStartupLocation is
+                # CenterScreen, but it is applied while showing, i.e. before (or
+                # racing with) this handler: on a screen shorter than the XAML
+                # height the window was centered as the taller size and the top
+                # ended up above the screen edge (y = -40 was observed). Placing
+                # it here is the only way the result is centered for the size it
+                # actually ends up with.
+                $left = $area.Left + (($area.Width - $this.Width) / 2)
+                $top = $area.Top + (($area.Height - $this.Height) / 2)
+                if ($left -lt $area.Left) { $left = $area.Left }
+                if ($top -lt $area.Top) { $top = $area.Top }
+                $this.Left = [math]::Round($left)
+                $this.Top = [math]::Round($top)
             }
             catch { }
         })
 
-    # Console collapse. The row height is what sizes the pane -- collapsing the
-    # RichTextBox instead would leave the 150px row standing empty.
+    # Console collapse. Set-FmkConsoleExpanded owns the row height and the
+    # chevron; the click flips whatever state the row is currently in.
     $sync.LogToggle.Add_Click({
             $row = $global:sync.RootGrid.RowDefinitions[2]
-            if ($row.Height.Value -gt 40) {
-                $row.Height = New-Object System.Windows.GridLength(32)
-                # Up arrow: the pane is closed, so the button offers to open it.
-                $global:sync.LogToggle.Content = [string][char]0x25B2
-            }
-            else {
-                $row.Height = New-Object System.Windows.GridLength(150)
-                $global:sync.LogToggle.Content = [string][char]0x25BC
-            }
+            $isCollapsed = $row.Height.Value -le $FmkConsoleCollapsedHeight
+            Set-FmkConsoleExpanded -Sync $global:sync -Expanded $isCollapsed
         })
 
     $window.Add_Closing({
+            try { Save-FmkUiState -Sync $global:sync } catch { }
             try { Export-SessionResults } catch { }
         })
 

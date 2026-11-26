@@ -1,7 +1,7 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="FreeMixKit"
-        Height="800" Width="1180"
+        Height="680" Width="1240"
         MinHeight="600" MinWidth="920"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource FmkBg}"
@@ -128,6 +128,11 @@
     <Style x:Key="TileButton" TargetType="Button">
       <Setter Property="Background" Value="{DynamicResource FmkCard}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource FmkBorder}"/>
+      <!-- Set here deliberately: a Button carries its own Foreground, so the
+           Window's does NOT inherit into the template's ContentPresenter. Left
+           unset, the tile name fell back to WPF's black ControlTextBrush and
+           was unreadable on the dark card. -->
+      <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -137,7 +142,7 @@
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="1"
                     CornerRadius="5"
-                    Padding="8">
+                    Padding="6">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Top"/>
             </Border>
             <!-- The selected trigger is the ONLY writer of the selection
@@ -192,8 +197,8 @@
     <Style x:Key="ChipButton" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
       <Setter Property="FontSize" Value="11"/>
-      <Setter Property="Padding" Value="10,3"/>
-      <Setter Property="Margin" Value="0,0,6,0"/>
+      <Setter Property="Padding" Value="9,2"/>
+      <Setter Property="Margin" Value="0,2,5,2"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -224,8 +229,8 @@
     <!-- The square the logo sits in. Darker than the card so a brand mark that
          is close to the card colour still has an edge to read against. -->
     <Style x:Key="LogoBox" TargetType="Border">
-      <Setter Property="Width" Value="38"/>
-      <Setter Property="Height" Value="38"/>
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="34"/>
       <Setter Property="CornerRadius" Value="4"/>
       <Setter Property="Background" Value="{DynamicResource FmkBgAlt}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource FmkBorder}"/>
@@ -301,13 +306,15 @@
       <Setter Property="Foreground" Value="{DynamicResource FmkLabel}"/>
       <Setter Property="FontSize" Value="11"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Margin" Value="2,14,0,5"/>
+      <Setter Property="Margin" Value="2,10,0,3"/>
     </Style>
 
     <!-- Risk badge. Background is assigned per-card from the risk brush. -->
     <Style x:Key="Pill" TargetType="Border">
       <Setter Property="CornerRadius" Value="2"/>
-      <Setter Property="Padding" Value="6,2"/>
+      <!-- Slim on purpose: on a 144px tile a wider pill runs into the logo box
+           in the top-right corner. -->
+      <Setter Property="Padding" Value="4,1"/>
       <Setter Property="Margin" Value="0,0,8,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
@@ -533,8 +540,10 @@
     <Grid.RowDefinitions>
       <RowDefinition Height="50"/>
       <RowDefinition Height="*"/>
-      <!-- The console is a strip you open on demand, not a permanent fixture. -->
-      <RowDefinition Height="150"/>
+      <!-- The console starts collapsed to its OUTPUT strip: the window is a
+           tool launcher first, so the log only takes real estate once the user
+           asks for it. Set-FmkConsoleExpanded owns this height at run time. -->
+      <RowDefinition Height="32"/>
     </Grid.RowDefinitions>
 
     <!-- ==================================================================
@@ -618,13 +627,14 @@
                   Background="{DynamicResource FmkBgAlt}"
                   BorderBrush="{DynamicResource FmkBorder}"
                   BorderThickness="0,0,0,1"
-                  Padding="16,8">
+                  Padding="16,6">
+            <!-- Three columns: the header already carries the global
+                 "Risk ratings?" button, so the bar does not repeat it. -->
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
               <Button Grid.Column="0" x:Name="InstallSelectedButton"
                       Style="{DynamicResource RunButton}"
@@ -642,22 +652,24 @@
                          Foreground="{DynamicResource FmkFgMuted}"
                          VerticalAlignment="Center"
                          TextWrapping="Wrap"/>
-              <Button Grid.Column="3" x:Name="RiskHelpButton"
-                      Style="{DynamicResource GhostButton}"
-                      Content="Risk ratings?"
-                      ToolTip="What do Low, Medium, and High mean?"/>
             </Grid>
           </Border>
-          <StackPanel Grid.Row="1">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Disabled"
-                          Padding="16,8,16,0">
-              <StackPanel x:Name="SoftwareChips" Orientation="Horizontal"/>
-            </ScrollViewer>
-            <TextBlock x:Name="SoftwareCount"
-                       Margin="18,4,0,2" FontSize="11"
+          <!-- Chips and the match count share one row. The chips WRAP rather
+               than living in a horizontal scroller: with ten groups the last
+               one was permanently half-cut at the right edge, which reads as a
+               bug next to a scrollbar that barely shows. A second line is
+               cheaper than a chip nobody can press. -->
+          <Grid Grid.Row="1" Margin="16,0,16,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <WrapPanel Grid.Column="0" x:Name="SoftwareChips" Margin="0,3,0,3"/>
+            <TextBlock Grid.Column="1" x:Name="SoftwareCount"
+                       Margin="10,0,0,0" FontSize="11"
+                       VerticalAlignment="Center"
                        Foreground="{DynamicResource FmkFgMuted}"/>
-          </StackPanel>
+          </Grid>
           <!-- Plain properties, deliberately NOT Style=PageScroll: that style
                hides the element until Set-FmkPage shows it, and visibility is
                toggled on the outer page_Software Grid instead. Styling this
@@ -665,7 +677,7 @@
           <ScrollViewer Grid.Row="2" x:Name="scroll_Software"
                         VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled"
-                        Padding="16,6,16,16">
+                        Padding="16,5,16,12">
             <StackPanel x:Name="cards_Software"/>
           </ScrollViewer>
         </Grid>
@@ -768,7 +780,7 @@
 
           <Button x:Name="LogToggle" Grid.Column="4"
                   Style="{DynamicResource GhostButton}"
-                  Content="&#x25BC;"
+                  Content="&#x25B2;"
                   ToolTip="Show or hide the output pane"/>
         </Grid>
 

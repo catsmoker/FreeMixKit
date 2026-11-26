@@ -30,18 +30,20 @@ $FmkThemes = @{
         FmkBg          = '#232629'   # MainBackgroundColor
         FmkBgAlt       = '#1D2024'   # sidebar/header panel -- derived, WinUtil
         #                              paints these the same as the background
-        FmkCard        = '#2A2E33'   # card surface -- between MainBackgroundColor
+        FmkCard        = '#2E343A'   # card surface -- between MainBackgroundColor
         #                              and AppInstallHighlightedColor
-        FmkCardHover   = '#3C3C3C'   # AppInstallHighlightedColor
-        FmkBorder      = '#2F373D'   # BorderColor
+        FmkCardHover   = '#39434B'   # AppInstallHighlightedColor, nudged blue
+        FmkBorder      = '#3B454D'   # BorderColor, lifted so card edges read
         # --- text ------------------------------------------------------------
         FmkFg          = '#F7F7F7'   # MainForegroundColor
         FmkFgMuted     = '#A9B1B9'   # derived
-        FmkLabel       = '#5BDCFF'   # LabelboxForegroundColor
+        FmkLabel       = '#7CC3DC'   # LabelboxForegroundColor, desaturated so a
+        #                              page full of headings stops shouting
         # --- actions ---------------------------------------------------------
         FmkAccent      = '#1E3747'   # ButtonBackgroundColor
         FmkAccentHover = '#3B4252'   # ButtonBackgroundMouseoverColor
-        FmkSelect      = '#5E81AC'   # ButtonBackgroundSelectedColor
+        FmkSelect      = '#4C6B92'   # ButtonBackgroundSelectedColor, darkened
+        #                              to hold white text at 4.5:1
         FmkAccentFg    = '#F7F7F7'   # ButtonForegroundColor
         # --- log pane --------------------------------------------------------
         FmkLogBg       = '#1B1E21'   # derived
@@ -49,15 +51,15 @@ $FmkThemes = @{
         FmkOverlay     = '#B31D2024'   # BgAlt at ~70% opacity; dims the body
         #                              while an exclusive task runs
         # --- risk ------------------------------------------------------------
-        FmkRiskLow     = '#6EFF72'   # ProgressBarForegroundColor
-        FmkRiskMed     = '#FFC83D'   # ProgressBarWarningColor
-        FmkRiskHigh    = '#FF6B6B'   # ProgressBarErrorColor
+        FmkRiskLow     = '#63D48C'   # ProgressBarForegroundColor, less neon
+        FmkRiskMed     = '#EFB84A'   # ProgressBarWarningColor
+        FmkRiskHigh    = '#EE7A7A'   # ProgressBarErrorColor
     }
     Light = [ordered]@{
         FmkBg          = '#F7F7F7'   # MainBackgroundColor
         FmkBgAlt       = '#EFEFEF'
         FmkCard        = '#FFFFFF'
-        FmkCardHover   = '#CFCFCF'   # AppInstallHighlightedColor
+        FmkCardHover   = '#E4E6E8'   # AppInstallHighlightedColor, softened
         FmkBorder      = '#C4C8CC'   # BorderColor is #232629 at 0.2 opacity;
         #                              pre-blended so it stays one flat token
         FmkFg          = '#232629'   # MainForegroundColor
