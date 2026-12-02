@@ -50,7 +50,7 @@ $FmkRepoUrl = "https://github.com/catsmoker/FreeMixKit"
 $MSGameBarFixScriptUrl = "https://raw.githubusercontent.com/ajw0/ms-gamebar-fix/refs/heads/main/ms-gamebar-fix.ps1"
 $WinUtilLatestScriptUrl = "https://christitus.com/win"
 $WinUtilLegacyWindows10ScriptUrl = "https://github.com/ChrisTitusTech/winutil/releases/download/25.10.06/Winutil.ps1"
-$AppVersion = "8"
+$AppVersion = "9"
 # State lives under the user's temp folder rather than a bespoke folder at
 # the root of the system drive: none of it (scratch copies, session log,
 # download cache) needs to survive a Windows clean-up, and creating

@@ -123,13 +123,42 @@ $Modules["OpenGitHub"] = { Start-Process $FmkRepoUrl }
 $Modules["OpenWebsite"] = { Start-Process "https://catsmoker.vercel.app/" }
 
 $Modules["AddShortcut"] = {
-    $iconUrl = "https://raw.githubusercontent.com/catsmoker/FreeMixKit/refs/heads/main/freemixkit_icon.ico"
-    $iconPath = Join-Path $DataDownloads "freemixkit_icon.ico"
+    # The shortcut icon comes from the same master asset as the window: the
+    # sibling .ico when running from a checkout, otherwise the ICO bytes already
+    # embedded in this script (written to temp on demand). No download is needed,
+    # so the shortcut keeps its branding offline as well.
+    $iconPath = ''
     try {
-        Invoke-WebRequest $iconUrl -OutFile $iconPath -ErrorAction SilentlyContinue
+        if ($PSCommandPath) {
+            $sibling = Join-Path (Split-Path -Parent $PSCommandPath) 'freemixkit_icon.ico'
+            if (Test-Path -LiteralPath $sibling) { $iconPath = $sibling }
+        }
     }
-    catch {
-        Write-Log "Icon download failed, continuing without icon: $($_.Exception.Message)" "Warn"
+    catch { }
+    if (-not $iconPath) {
+        try {
+            $embedded = Join-Path $DataTemp 'freemixkit_icon.ico'
+            $iconVar = Get-Variable -Name 'FmkAppIconB64' -ValueOnly -ErrorAction SilentlyContinue
+            if ($iconVar) {
+                if (-not (Test-Path -LiteralPath $embedded)) {
+                    [System.IO.File]::WriteAllBytes($embedded, [System.Convert]::FromBase64String([string]$iconVar))
+                }
+                $iconPath = $embedded
+            }
+        }
+        catch { }
+    }
+    if (-not $iconPath) {
+        try {
+            $iconUrl = "https://raw.githubusercontent.com/catsmoker/FreeMixKit/refs/heads/main/freemixkit_icon.ico"
+            $iconPath = Join-Path $DataDownloads "freemixkit_icon.ico"
+            Invoke-WebRequest $iconUrl -OutFile $iconPath -ErrorAction SilentlyContinue
+            Write-Log "Shortcut icon downloaded (no local icon was available)." "Muted"
+        }
+        catch {
+            $iconPath = ''
+            Write-Log "Icon download failed, continuing without icon: $($_.Exception.Message)" "Warn"
+        }
     }
 
     $shortcutShell = if (Get-Command pwsh.exe -ErrorAction SilentlyContinue) { "pwsh.exe" } else { "powershell.exe" }

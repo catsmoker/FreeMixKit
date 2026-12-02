@@ -32,6 +32,10 @@ function Get-FmkLibraryPath {
         return $PSCommandPath
     }
 
+    # Recorded so the cache cleaner never deletes the copy this session is
+    # executing from. Purely informational for everything else.
+    $global:FmkLibraryInUsePath = $null
+
     $libPath = Join-Path $DataTemp 'FreeMixKit.Library.ps1'
     $stampPath = Join-Path $DataTemp 'FreeMixKit.Library.build'
 
@@ -50,6 +54,7 @@ function Get-FmkLibraryPath {
     # bootstrap on every single action.
     if ((Test-Path -LiteralPath $libPath) -and $currentStamp -and
         ($cachedStamp -eq $currentStamp -or $global:FmkLibraryAcceptedStamp -eq $currentStamp)) {
+        $global:FmkLibraryInUsePath = $libPath
         return $libPath
     }
 
@@ -72,9 +77,6 @@ function Get-FmkLibraryPath {
 
         if ($currentStamp) {
             if ($downloadedStamp -and $downloadedStamp -ne $currentStamp) {
-                # main/ can lag a push by up to its 5-minute TTL, so the copy
-                # can be one build off. Accept it for this session (it is never
-                # the ancient build this function exists to evict) and warn.
                 Write-Log "Runspace bootstrap copy is build '$downloadedStamp', not '$currentStamp'; background modules may lag until the CDN refreshes." "Warn"
                 $global:FmkLibraryAcceptedStamp = $currentStamp
             }
@@ -96,6 +98,7 @@ function Get-FmkLibraryPath {
         }
     }
 
+    $global:FmkLibraryInUsePath = $libPath
     return $libPath
 }
 
@@ -213,7 +216,47 @@ function Invoke-FmkRunspace {
         # EndInvoke hands back a Collection[PSObject]. Take the last element
         # explicitly rather than relying on pipeline unrolling, so a module that
         # accidentally emits extra output cannot turn $result into an array.
-        $output = @($ps.EndInvoke($handle))
+        #
+        # A terminating error inside the module arrives here as a
+        # MethodInvocationException wrapping the module's own exception. Peel it
+        # so the user reads "WinGet could not read the update list" instead of
+        # 'Exception calling "EndInvoke" with "1" argument(s)'.
+        try {
+            $output = @($ps.EndInvoke($handle))
+        }
+        catch {
+            $inner = $_.Exception
+            while ($inner.InnerException) { $inner = $inner.InnerException }
+
+            $streamDetail = ''
+            try {
+                $errs = @($ps.Streams.Error)
+                if ($errs.Count -gt 0) { $streamDetail = [string]$errs[$errs.Count - 1] }
+            }
+            catch { }
+
+            if ($inner -is [System.OperationCanceledException] -or ([string]$inner.Message) -match 'canceled by user') {
+                return [pscustomobject]@{
+                    Status        = 'Canceled'
+                    Message       = 'Canceled by user.'
+                    Duration      = [timespan]::Zero
+                    RollbackHint  = ''
+                    PreviousState = ''
+                }
+            }
+
+            $friendly = Get-FmkFriendlyError $inner
+            if ($friendly.Detail) { Write-Log ("Details: " + $friendly.Detail) 'Muted' }
+            elseif ($streamDetail) { Write-Log ("Details: " + $streamDetail) 'Muted' }
+
+            return [pscustomobject]@{
+                Status        = 'Failed'
+                Message       = [string]$friendly.Summary
+                Duration      = [timespan]::Zero
+                RollbackHint  = ''
+                PreviousState = ''
+            }
+        }
         if ($output.Count -gt 0) { return $output[$output.Count - 1] }
         return $null
     }
@@ -245,7 +288,10 @@ function Invoke-FmkModule {
     # state (window, delegates) is not marshaled by reference across runspace
     # boundaries. If the user cancels, return early with a Canceled result.
     if ($confirmMessage) {
-        if (-not (Confirm-Action $confirmMessage)) {
+        # A dialog titled with the action it is about ("Clear FreeMixKit Cache")
+        # reads better than a generic window title, and matches the card the
+        # user just clicked.
+        if (-not (Show-FmkConfirmDialog -Message $confirmMessage -Title $label -ConfirmText 'Continue' -CancelText 'Cancel')) {
             Write-Log "Canceled by user" "Warn"
             return [pscustomobject]@{
                 Status        = "Canceled"
@@ -273,6 +319,9 @@ function Invoke-FmkModule {
     $Sync.Busy = $true
     $Sync.BusyLabel = $label
     $Sync.CancelRequested = $false
+    # Remembered so the end-of-run hook knows whether this was a discovery run.
+    $modeAtCall = ''
+    try { $modeAtCall = [string]$Sync['Selection_WingetUpgrade'] } catch { $modeAtCall = '' }
 
     Set-FmkBusy -Busy $true -Text "Running: $label"
     Write-Log "Executing: $label" "Muted"
@@ -316,21 +365,64 @@ function Invoke-FmkModule {
         -RollbackHint $result.RollbackHint `
         -PreviousState $result.PreviousState
 
-    if ($result.Status -eq 'Success') {
-        Write-Log "Result: $($result.Status) in $([Math]::Round($result.Duration.TotalSeconds, 2))s" "Success"
-        Set-FmkTaskComplete -Status 'Success'
-        Set-FmkStatus "Completed: $label" 'FmkRiskLow'
+    $durationText = [Math]::Round($result.Duration.TotalSeconds, 2)
+    switch ($result.Status) {
+        'Success' {
+            Write-Log "Result: $($result.Status) in ${durationText}s" "Success"
+            Set-FmkTaskComplete -Status 'Success' -Label $label
+            Set-FmkStatus "Completed: $label" 'FmkRiskLow'
+        }
+        'Launched' {
+            # An application started. That is not the same claim as "the work
+            # is done": Adobe's cleaner still has to remove things itself.
+            $what = if ($result.Message) { $result.Message } else { "$label launched." }
+            Write-Log "Result: $what" "Success"
+            Set-FmkTaskComplete -Status 'Launched' -Label $label
+            Set-FmkStatus $what 'FmkRiskLow'
+        }
+        'NoChanges' {
+            $what = if ($result.Message) { $result.Message } else { 'Nothing needed changing.' }
+            Write-Log "Result: $what" "Info"
+            Set-FmkTaskComplete -Status 'NoChanges' -Label $label
+            Set-FmkStatus $what 'FmkRiskLow'
+        }
+        'Skipped' {
+            $what = if ($result.Message) { $result.Message } else { 'Nothing was done.' }
+            Write-Log "Result: skipped - $what" "Warn"
+            Set-FmkTaskComplete -Status 'Skipped' -Label $label
+            Set-FmkStatus $what 'FmkRiskMed'
+        }
+        'Partial' {
+            $what = if ($result.Message) { $result.Message } else { 'Part of the work did not complete.' }
+            Write-Log "Result: partial - $what" "Warn"
+            Set-FmkTaskComplete -Status 'Partial' -Label $label
+            Set-FmkStatus "Partial: $what" 'FmkRiskMed'
+        }
+        'Canceled' {
+            Write-Log "Result: canceled by user" "Warn"
+            Set-FmkTaskComplete -Status 'Cancelled' -Label $label
+            Set-FmkStatus 'Canceled.' 'FmkRiskMed'
+        }
+        default {
+            Write-Log "Result: $($result.Status) - $($result.Message)" "Error"
+            Set-FmkTaskComplete -Status 'Failed' -Label $label
+            Set-FmkStatus "Failed: $($result.Message)" 'FmkRiskHigh'
+        }
     }
-    elseif ($result.Status -eq 'Canceled') {
-        Write-Log "Result: canceled by user" "Warn"
-        Set-FmkTaskComplete -Status 'Cancelled'
-        Set-FmkStatus 'Canceled.' 'FmkRiskMed'
+
+    # Discovery finished: offer the graphical chooser over the same list the
+    # panel just showed. Only for a listing run, and never re-entrant -- the
+    # chooser starts its own module runs, which must not open it again.
+    if ($ActionKey -eq 'WingetUpgrade' -and $modeAtCall -eq 'List' -and
+        -not [bool]$Sync['UpdateFlowActive'] -and
+        $result.Status -in @('Success', 'NoChanges')) {
+        try { Invoke-FmkUpdateFlow -Sync $Sync } catch { Write-Log ("Update chooser could not open: " + (Get-FmkFriendlyError $_).Summary) 'Warn' }
     }
-    else {
-        Write-Log "Result: $($result.Status) - $($result.Message)" "Error"
-        Set-FmkTaskComplete -Status 'Failed'
-        Set-FmkStatus 'Failed -- see output.' 'FmkRiskHigh'
-    }
+
+    # Live card details (the cache size) must reflect what the module just
+    # changed, without rebuilding the page.
+    try { Update-FmkCardDetails -Category $ModuleMeta[$ActionKey].Category -Sync $Sync } catch { }
+    try { Update-FmkWingetChoices -Sync $Sync } catch { }
 
     if ($result.RollbackHint) { Write-Log "Rollback hint: $($result.RollbackHint)" "Warn" }
     if ($result.PreviousState) { Write-Log "Previous state: $($result.PreviousState)" "Info" }

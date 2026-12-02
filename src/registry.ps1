@@ -36,10 +36,11 @@ Register-Module "SystemRepair" "System Repair" "Runs DISM component-store repair
     # One card, four documented operations. The value parked on the sync
     # hashtable is the first entry's Url, read by the module body as its mode.
     DropdownItems  = @(
-        @{ Name = "Complete repair"; Url = "Full" }
-        @{ Name = "DISM repair"; Url = "DISM" }
-        @{ Name = "SFC scan"; Url = "SFC" }
-        @{ Name = "Quick health check"; Url = "Quick" }
+        @{ Name = "Complete repair (DISM + SFC)"; Url = "Full" }
+        @{ Name = "DISM repair (RestoreHealth)"; Url = "DISM" }
+        @{ Name = "DISM health scan (ScanHealth)"; Url = "Scan" }
+        @{ Name = "SFC scan (/scannow)"; Url = "SFC" }
+        @{ Name = "Quick health check (CheckHealth)"; Url = "Quick" }
     )
     RiskReason     = "Official Microsoft repair tools; slow, admin, touches system files."
     RiskTechnical  = "Low: SFC/DISM are inbox repair tools with predictable behavior."
@@ -85,6 +86,7 @@ Register-Module "WingetUpgrade" "WinGet Upgrade" "Lists available WinGet updates
     DropdownItems   = @(
         @{ Name = "List available updates"; Url = "List" }
         @{ Name = "Upgrade all available"; Url = "All" }
+        @{ Name = "Upgrade selected package"; Url = "Single" }
     )
     Verify          = { [bool](Get-Command winget -ErrorAction SilentlyContinue) }
     RiskReason      = "Applies available package updates; one bad update can break a workflow."
@@ -120,7 +122,7 @@ Register-Module "IAS" "Activate IDM" "Activates Internet Download Manager (IDM).
     Category       = "Activation"
     Group          = "Other"
     ActionLabel    = "Run"
-    Logo           = "App_IAS"
+    Logo           = "App_IDM"
     ConfirmMessage = "IAS activates IDM outside its license terms.`nThis may violate the IDM license or local law and runs remote code. Continue only where legal and at your own risk."
     RiskReason     = "Bypasses IDM licensing; runs remote activation code."
     RiskTechnical  = "High: modifies licensed app state; remote script execution."
@@ -152,7 +154,7 @@ Register-Module "AdobeCC" "Adobe Creative Cloud" "Installs Adobe Creative Cloud 
     RiskReviewed    = "2026-10-16"
 }
 
-Register-Module "GenP" "GenP (Adobe Patcher)" "Pick a source in the card's dropdown, then downloads and runs that source's latest GenP build to patch Adobe apps." $Modules["GenP"] "High" @{
+Register-Module "GenP" "GenP (Adobe Patcher)" "Opens the original guide in your browser, or downloads and runs the latest build from a release feed you pick. Nothing is downloaded or run unless you pick a feed." $Modules["GenP"] "High" @{
     RequiresNetwork = $true
     Category        = "Activation"
     Group           = "Adobe"
@@ -164,7 +166,7 @@ Register-Module "GenP" "GenP (Adobe Patcher)" "Pick a source in the card's dropd
     # module body; the three values are source keys, not links. The two
     # release feeds resolve their latest release at run time.
     DropdownItems   = @(
-        @{ Name = 'Original (dbzer0 guide)'; Url = 'original' }
+        @{ Name = 'Original guide (browser)'; Url = 'original' }
         @{ Name = 'TheMythologist (GitHub)'; Url = 'themythologist' }
         @{ Name = 'codefloe (community)'; Url = 'codefloe' }
     )
@@ -683,4 +685,18 @@ Register-Module "AddShortcut" "Add Shortcut" "Creates a shortcut for this script
     Group       = "Desktop"
     ActionLabel = "Create"
     Logo        = "App_Shortcut"
+}
+
+# FreeMixKit's own housekeeping. Kept on About rather than System because it
+# touches nothing outside the app's own %TEMP% cache, and it is the card a user
+# reaches for when the tool has filled their disk. DetailProvider is read by the
+# card builders: it appends the live cache size and is refreshed whenever the
+# page is shown and after every module run.
+Register-Module "ClearCache" "Clear FreeMixKit Cache" "Removes temporary downloads and cached files created by FreeMixKit to reclaim disk space." $Modules["ClearCache"] "None" @{
+    Category       = "About"
+    Group          = "Maintenance"
+    ActionLabel    = "Clear"
+    Logo           = "Tool_Cache"
+    DetailProvider = { Get-FmkCacheSummary }
+    ConfirmMessage = "Clearing the FreeMixKit cache will remove temporarily downloaded files and resources.`nSome tasks may take longer the next time you run them because FreeMixKit will need to download these files again. Your settings and installed applications will not be affected.`n`nLogs in $DataLogs are kept. Clearing is refused while a task is running."
 }

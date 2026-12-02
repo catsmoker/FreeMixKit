@@ -218,8 +218,12 @@ function Invoke-ModuleAction([string]$ActionKey, [switch]$SkipConfirm) {
         }
     }
 
-    if ($requiresNetwork -and -not (Test-NetworkConnectivity)) {
-        throw "Network is required, but connectivity check failed."
+    if ($requiresNetwork) {
+        $net = Get-FmkNetworkStatus
+        if ($net.State -ne 'Online') {
+            Write-Log ("Network required: " + $net.Message) 'Warn'
+            throw [System.InvalidOperationException]::new("Network unavailable: $($net.Message)")
+        }
     }
 
     $Script:ModuleExecutionContext = @{}
@@ -246,10 +250,15 @@ function Invoke-ModuleAction([string]$ActionKey, [switch]$SkipConfirm) {
             throw [System.OperationCanceledException]::new('Task canceled by user.')
         }
 
-        $effectiveExitCode = if (Test-Path variable:global:LASTEXITCODE) { $global:LASTEXITCODE } else { 0 }
-        if ($effectiveExitCode -ne 0) {
-            throw "Module returned non-zero exit code: $effectiveExitCode"
-        }
+        # No implicit verdict from $LASTEXITCODE. A module that runs a native
+        # tool and tolerates its exit code (a diagnostic that is allowed to
+        # fail, a probe that returns 1 for "not found") must not be reported as
+        # failed for it. Real native failures are already turned into throws by
+        # Invoke-ExternalCommand unless the module asked for -AllowFailure.
+        # There is deliberately no implicit verdict from $LASTEXITCODE here.
+        # Native failures already throw from Invoke-ExternalCommand unless the
+        # module explicitly asked for -AllowFailure, so a stale code left by a
+        # tolerated probe can no longer fail an otherwise successful module.
 
         if ($verifyBlock) {
             $ok = & $verifyBlock
@@ -263,9 +272,23 @@ function Invoke-ModuleAction([string]$ActionKey, [switch]$SkipConfirm) {
             $previousState = [string]$Script:ModuleExecutionContext["PreviousState"]
         }
 
+        # A module can say what actually happened: an app was only launched,
+        # nothing needed doing, or part of the work was skipped. Anything the
+        # module does not set stays a plain success.
+        $status = 'Success'
+        $message = 'Completed'
+        if ($Script:ModuleExecutionContext.ContainsKey("ResultStatus")) {
+            $declared = [string]$Script:ModuleExecutionContext["ResultStatus"]
+            if ($declared -in @('Success', 'Launched', 'Skipped', 'NoChanges', 'Partial')) { $status = $declared }
+        }
+        if ($Script:ModuleExecutionContext.ContainsKey("ResultMessage")) {
+            $declaredMessage = [string]$Script:ModuleExecutionContext["ResultMessage"]
+            if ($declaredMessage) { $message = $declaredMessage }
+        }
+
         return [pscustomobject]@{
-            Status        = "Success"
-            Message       = "Completed"
+            Status        = $status
+            Message       = $message
             Duration      = $duration
             RollbackHint  = $rollbackHint
             PreviousState = $previousState
@@ -274,7 +297,19 @@ function Invoke-ModuleAction([string]$ActionKey, [switch]$SkipConfirm) {
     catch [System.OperationCanceledException] {
         return [pscustomobject]@{
             Status        = "Canceled"
-            Message       = $_.Exception.Message
+            Message       = "Canceled by user."
+            Duration      = (Get-Date) - $start
+            RollbackHint  = $rollbackHint
+            PreviousState = ""
+        }
+    }
+    catch {
+        # One actionable line for the user; the full exception stays in the log.
+        $friendly = Get-FmkFriendlyError $_
+        Write-Log ("Details: " + [string]$friendly.Detail) "Muted"
+        return [pscustomobject]@{
+            Status        = "Failed"
+            Message       = [string]$friendly.Summary
             Duration      = (Get-Date) - $start
             RollbackHint  = $rollbackHint
             PreviousState = ""

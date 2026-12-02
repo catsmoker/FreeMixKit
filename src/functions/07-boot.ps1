@@ -81,9 +81,26 @@ function New-FmkSyncState {
     # "decide from Busy": indeterminate while busy, hidden when idle.
     $sync.PendingProgressMode = ''
     $sync.PendingProgressValue = 0
-    # Which palette was baked into the XAML. Set by Initialize-FmkUi; recorded
-    # here because it is UI state, not because anything reads it back yet.
+    # Which palette was baked into the XAML and, separately, the palette that is
+    # actually on screen (System resolves to Dark or Light). Both are tracked so
+    # a switch back to "System" knows what it is switching from.
     $sync.Theme = $null
+    $sync.EffectiveTheme = $null
+    $sync.IsLightTheme = $false
+    # Presentation preferences: playful lines + the fader animation. Defaults to
+    # the Windows animation setting and is persisted in ui-state.json.
+    $sync.MotionEnabled = $true
+    $sync.PlayfulIndex = 0
+    $sync.PendingPlayful = ''
+    # Per-task presentation state, read by Set-FmkBusyNow.
+    $sync.TaskStartedAt = $null
+    $sync.TaskDismissed = $false
+    $sync.PendingWasBusy = $false
+    $sync.PendingTerminalStatus = ''
+    $sync.PendingTerminalColor = 'FmkFgMuted'
+    $sync.ActivityTimer = $null
+    $sync.ActivityPhase = 0
+    $sync.TaskbarClearTimer = $null
     $sync.Dialog = $null
     $sync.DialogResult = $false
     # Set by module actions that want to report what they changed.
@@ -187,12 +204,33 @@ function Get-FmkUiState {
         if ($data.sort -and ($FmkSoftwareSorts -contains [string]$data.sort)) {
             $state['sort'] = [string]$data.sort
         }
+        if ($data.theme -and ($FmkThemeChoices -contains [string]$data.theme)) {
+            $state['theme'] = [string]$data.theme
+        }
+        if ($null -ne $data.motion) { $state['motion'] = [bool]$data.motion }
+        if ($null -ne $data.maximized) { $state['maximized'] = [bool]$data.maximized }
         return $state
     }
     catch {
         # A corrupt file must not stop the app from opening.
         return @{}
     }
+}
+
+function Update-FmkLegacyLayout {
+    <#
+        Activation defaults to List. State written before that default existed
+        carries "Activation": "Grid" -- a value seeded by the app, not chosen by
+        the user -- so it is dropped once, marked in the state file. Every other
+        page's layout, and any Activation choice made after this, is kept.
+        Pure: takes the loaded state and the layouts hashtable, changes only the
+        legacy entry. Separate from Initialize-FmkUi so it can be tested.
+    #>
+    param($State, $Layouts)
+
+    if (-not $Layouts) { return }
+    if ($State -and $State['layoutDefault']) { return }
+    if ($Layouts.ContainsKey('Activation')) { $Layouts.Remove('Activation') }
 }
 
 function Save-FmkUiState {
@@ -219,15 +257,58 @@ function Save-FmkUiState {
             foreach ($name in $Sync.Layouts.Keys) { $layouts[[string]$name] = [string]$Sync.Layouts[$name] }
         }
         $payload = [ordered]@{
-            width   = [int][math]::Round($width)
-            height  = [int][math]::Round($height)
-            page    = [string]$Sync.ActiveCategory
-            layouts = $layouts
-            sort    = [string]$Sync.SoftwareSortKey
+            width     = [int][math]::Round($width)
+            height    = [int][math]::Round($height)
+            page      = [string]$Sync.ActiveCategory
+            layouts   = $layouts
+            sort      = [string]$Sync.SoftwareSortKey
+            theme     = [string]$Sync.Theme
+            layoutDefault = 'activation-list-v1'
+            motion    = [bool]$Sync.MotionEnabled
+            maximized = ($window.WindowState -eq [System.Windows.WindowState]::Maximized)
         }
         ($payload | ConvertTo-Json -Compress) | Set-Content -LiteralPath $path -Encoding UTF8 -Force
     }
     catch { }
+}
+
+function Update-FmkThemeButtons {
+    <# Marks the selected theme button. Tag="active" is the same convention the
+       nav buttons and chips use, so the visual state has one implementation. #>
+    param([Parameter(Mandatory)]$Sync)
+    foreach ($name in 'ThemeDark', 'ThemeLight', 'ThemeSystem') {
+        $btn = $null
+        try { $btn = $Sync[$name] } catch { $btn = $null }
+        if ($btn) { $btn.Tag = if ($btn.Uid -eq $Sync.Theme) { 'active' } else { $null } }
+    }
+}
+
+function Set-FmkMotion {
+    <#
+        Applies the animation/playful-lines preference immediately: the activity
+        timer stops when motion is off, the overlay's playful line hides, and a
+        button label that already includes Effects stays truthful.
+    #>
+    param([Parameter(Mandatory)]$Sync, [Parameter(Mandatory)][bool]$Enabled)
+
+    $Sync.MotionEnabled = $Enabled
+    if ($Sync.MotionToggle) {
+        $state = if ($Enabled) { 'on' } else { 'off' }
+        $Sync.MotionToggle.ToolTip = "Playful status messages and loading animation: $state"
+        $Sync.MotionToggle.Opacity = if ($Enabled) { 1.0 } else { 0.55 }
+    }
+    if (-not $Enabled) {
+        if ($Sync.ActivityTimer) {
+            try { $Sync.ActivityTimer.Stop() } catch { }
+            $Sync.ActivityTimer = $null
+        }
+        Set-FmkActivityBars -Bar1 $Sync.OutputBar1 -Bar2 $Sync.OutputBar2 -Bar3 $Sync.OutputBar3 -Still
+        Set-FmkActivityBars -Bar1 $Sync.OverlayBar1 -Bar2 $Sync.OverlayBar2 -Bar3 $Sync.OverlayBar3 -Still
+        if ($Sync.BusyOverlayPlayful) { $Sync.BusyOverlayPlayful.Visibility = [System.Windows.Visibility]::Collapsed }
+    }
+    elseif ([bool]$Sync.PendingBusy) {
+        Start-FmkActivity -Sync $Sync
+    }
 }
 
 function Initialize-FmkUi {
@@ -235,15 +316,25 @@ function Initialize-FmkUi {
         [Parameter(Mandatory)][string]$Xaml,
         [string]$Version = '',
         [string]$IconPath = '',
-        [ValidateSet('Dark', 'Light')][string]$Theme = 'Dark'
+        [string]$Theme = ''
     )
 
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase -ErrorAction SilentlyContinue
 
-    # The palette is substituted into the XAML text first, so the window is born
-    # with its final colors. Applying a theme to a live window is not possible
-    # here -- see the comment above the palette in ui.xaml.
-    $themed = Get-FmkThemedXaml -Xaml $Xaml -Theme $Theme
+    # The application identity has to be set before the window exists: Windows
+    # snapshots it when the HWND is registered, which is what replaces the
+    # generic PowerShell taskbar identity.
+    Initialize-FmkAppUserModelId
+
+    # Saved preferences are read BEFORE the XAML is themed, so the very first
+    # paint is already in the user's theme (no flash, no second parse).
+    $state = Get-FmkUiState
+    $themeChoice = 'Dark'
+    if ($state['theme'] -and ($FmkThemeChoices -contains $state['theme'])) { $themeChoice = [string]$state['theme'] }
+    elseif ($Theme -and ($FmkThemeChoices -contains $Theme)) { $themeChoice = $Theme }
+    $resolvedTheme = Resolve-FmkTheme -Name $themeChoice
+
+    $themed = Get-FmkThemedXaml -Xaml $Xaml -Theme $resolvedTheme
     $window = [System.Windows.Markup.XamlReader]::Parse($themed)
 
     if ($IconPath -and (Test-Path -LiteralPath $IconPath)) {
@@ -262,7 +353,20 @@ function Initialize-FmkUi {
     }
 
     $sync = New-FmkSyncState -Window $window -Xaml $Xaml
-    $sync.Theme = $Theme
+    $sync.Theme = $themeChoice
+    $sync.EffectiveTheme = $resolvedTheme
+    $sync.IsLightTheme = ($resolvedTheme -eq 'Light')
+    # Motion defaults to the Windows animation setting; an explicit user choice
+    # in ui-state.json wins.
+    $motionDefault = $true
+    try { $motionDefault = [bool][System.Windows.SystemParameters]::ClientAreaAnimation } catch { $motionDefault = $true }
+    $motion = $motionDefault
+    if ($null -ne $state['motion']) { $motion = [bool]$state['motion'] }
+
+    # Taskbar surface for progress and end-state overlays. Created explicitly so
+    # Set-FmkTaskbarState never has to handle a null. Status bar is a real
+    # TaskbarItemInfo, which is WPF's managed wrapper over ITaskbarList3.
+    try { $window.TaskbarItemInfo = New-Object System.Windows.Shell.TaskbarItemInfo } catch { }
     # Layout and sort defaults, overridden by saved state below. List is the
     # default for every page; Software is alphabetical until changed.
     $sync.Layouts = @{}
@@ -274,12 +378,36 @@ function Initialize-FmkUi {
 
     # Saved UI preferences are read before the cards are built, so the first
     # paint is already in the user's layout and sort order (no rebuild flash).
-    $state = Get-FmkUiState
-    if ($state['layouts']) { $sync.Layouts = $state['layouts'] }
+    if ($state['layouts']) {
+        $sync.Layouts = $state['layouts']
+        Update-FmkLegacyLayout -State $state -Layouts $sync.Layouts
+    }
+    $sync.LayoutDefault = 'activation-list-v1'
     if ($state['sort']) { $sync.SoftwareSortKey = $state['sort'] }
 
     Build-FmkNav -Sync $sync
     Build-FmkCards -Sync $sync
+    Update-FmkThemeButtons -Sync $sync
+    Set-FmkMotion -Sync $sync -Enabled $motion
+
+    # Marks that are downloaded rather than committed. The fetch starts on the
+    # FIRST timer tick, not here: opening the runspace and parsing the library
+    # costs about a second of CPU, and doing it inline with the first paint made
+    # a cold start take twice as long. 700 ms later the window is already on
+    # screen, so the same work is invisible. Tiles repaint as files land; a slow
+    # or missing server costs nothing but a monogram that stays put.
+    $logoTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $logoTimer.Interval = [TimeSpan]::FromMilliseconds(700)
+    $logoTimer.Add_Tick({
+            $syncState = $global:sync
+            if (-not $syncState) { $logoTimer.Stop(); return }
+            if ($null -eq $script:FmkLogoPending -and -not (Test-FmkLogoCacheComplete)) {
+                if (Start-FmkLogoPrefetch -Sync $syncState) { return }
+            }
+            $pending = Update-FmkLogoImages
+            if ($pending -eq 0 -and (Test-FmkLogoPrefetchFinished)) { $logoTimer.Stop() }
+        })
+    $logoTimer.Start()
 
     # Restore the last window size and page. The size is clamped to the XAML
     # minimums as well as to the screen, so a state file written on a big
@@ -292,6 +420,12 @@ function Initialize-FmkUi {
     if ($state['page'] -and ($FmkCategories -contains $state['page'])) { $startPage = $state['page'] }
     Set-FmkPage -Category $startPage -Sync $sync
     try { Update-FmkInstallButton -Sync $sync } catch { }
+    if ($state['maximized']) {
+        # Restore a maximized session. The size is left alone; the maximize
+        # itself is applied by Windows, which is what keeps the frame outside
+        # the work area rather than forcing a hard-coded 1366x768.
+        $window.WindowState = [System.Windows.WindowState]::Maximized
+    }
 
     # --- chrome events --------------------------------------------------------
     $sync.SearchBox.Add_TextChanged({
@@ -319,8 +453,47 @@ function Initialize-FmkUi {
                     Request-FmkTaskCancel -Sync $global:sync
                 })
         }
+        # Dismiss the overlay without touching the task: output keeps streaming
+        # in the log pane, which is outside the scrim.
+        if ($sync.BusyOverlayDismissButton) {
+            $sync.BusyOverlayDismissButton.Add_Click({
+                    $global:sync.TaskDismissed = $true
+                    if ($global:sync.BusyOverlay) {
+                        $global:sync.BusyOverlay.Visibility = [System.Windows.Visibility]::Collapsed
+                    }
+                })
+        }
         if ($sync.GlobalRiskHelpButton) {
             $sync.GlobalRiskHelpButton.Add_Click({ Show-FmkRiskHelp })
+        }
+        if ($sync.AboutButton) {
+            $sync.AboutButton.Add_Click({ Set-FmkPage -Category 'About' -Sync $global:sync })
+        }
+        if ($sync.MotionToggle) {
+            $sync.MotionToggle.Add_Click({
+                    $state = $global:sync
+                    $next = -not [bool]$state.MotionEnabled
+                    Set-FmkMotion -Sync $state -Enabled $next
+                    try { Save-FmkUiState -Sync $state } catch { }
+                    if (-not $next) { Write-Log 'Playful messages and loading animation disabled.' 'Muted' }
+                })
+        }
+        # Theme selector. Each button carries its choice in Uid; the click
+        # applies the palette to the live window and persists the choice.
+        foreach ($themeButton in @($sync.ThemeDark, $sync.ThemeLight, $sync.ThemeSystem)) {
+            if (-not $themeButton) { continue }
+            [void]$themeButton.Add_Click({
+                    $state = $global:sync
+                    $choice = [string]$this.Uid
+                    if (-not $choice) { return }
+                    if ($choice -eq [string]$state.Theme) { return }
+                    $state.Theme = $choice
+                    [void](Set-FmkLiveTheme -Sync $state -Name $choice)
+                    Update-FmkThemeButtons -Sync $state
+                    try { Save-FmkUiState -Sync $state } catch { }
+                    $shown = if ($choice -eq 'System') { "System ($($state.EffectiveTheme))" } else { $choice }
+                    Write-Log "Theme switched to $shown." 'Muted'
+                })
         }
     }
     catch { }
@@ -329,7 +502,7 @@ function Initialize-FmkUi {
     # attribute is dropped if it is set on an HWND DWM has not composited yet,
     # which is the state the window is in until it is shown.
     $window.Add_SourceInitialized({
-            Set-FmkTitleBar -Window $this -Dark ($global:sync.Theme -eq 'Dark')
+            Set-FmkTitleBar -Window $this -Dark ($global:sync.IsLightTheme -eq $false)
             # Keep the window inside the work area (taskbar excluded) at any DPI.
             # WPF units are device-independent, and WorkArea is reported in the
             # same units, so no manual DPI math is needed. Only shrink, never
@@ -337,24 +510,30 @@ function Initialize-FmkUi {
             # still resize (ResizeMode stays CanResize).
             try {
                 $area = [System.Windows.SystemParameters]::WorkArea
-                if ($this.Width -gt $area.Width) { $this.Width = $area.Width }
-                if ($this.Height -gt $area.Height) { $this.Height = $area.Height }
-                if ($this.MaxWidth -gt $area.Width -or $this.MaxWidth -le 0) { $this.MaxWidth = $area.Width }
-                if ($this.MaxHeight -gt $area.Height -or $this.MaxHeight -le 0) { $this.MaxHeight = $area.Height }
+                # Never set MaxWidth/MaxHeight here. A maximized window is
+                # deliberately wider than the work area on Windows (the resize
+                # frame extends past the screen edges), so a maximum equal to
+                # the work area makes WPF lay the content out smaller than the
+                # frame DWM paints -- the 8px black strips on the right and
+                # bottom at 1366x768. Only the normal-state size is clamped.
+                if ($this.WindowState -eq [System.Windows.WindowState]::Normal) {
+                    if ($this.Width -gt $area.Width) { $this.Width = $area.Width }
+                    if ($this.Height -gt $area.Height) { $this.Height = $area.Height }
 
-                # Center explicitly AFTER the clamp. WindowStartupLocation is
-                # CenterScreen, but it is applied while showing, i.e. before (or
-                # racing with) this handler: on a screen shorter than the XAML
-                # height the window was centered as the taller size and the top
-                # ended up above the screen edge (y = -40 was observed). Placing
-                # it here is the only way the result is centered for the size it
-                # actually ends up with.
-                $left = $area.Left + (($area.Width - $this.Width) / 2)
-                $top = $area.Top + (($area.Height - $this.Height) / 2)
-                if ($left -lt $area.Left) { $left = $area.Left }
-                if ($top -lt $area.Top) { $top = $area.Top }
-                $this.Left = [math]::Round($left)
-                $this.Top = [math]::Round($top)
+                    # Center explicitly AFTER the clamp. WindowStartupLocation is
+                    # CenterScreen, but it is applied while showing, i.e. before (or
+                    # racing with) this handler: on a screen shorter than the XAML
+                    # height the window was centered as the taller size and the top
+                    # ended up above the screen edge (y = -40 was observed). Placing
+                    # it here is the only way the result is centered for the size it
+                    # actually ends up with.
+                    $left = $area.Left + (($area.Width - $this.Width) / 2)
+                    $top = $area.Top + (($area.Height - $this.Height) / 2)
+                    if ($left -lt $area.Left) { $left = $area.Left }
+                    if ($top -lt $area.Top) { $top = $area.Top }
+                    $this.Left = [math]::Round($left)
+                    $this.Top = [math]::Round($top)
+                }
             }
             catch { }
         })
@@ -370,6 +549,9 @@ function Initialize-FmkUi {
     $window.Add_Closing({
             try { Save-FmkUiState -Sync $global:sync } catch { }
             try { Export-SessionResults } catch { }
+            try { if ($global:sync.ActivityTimer) { $global:sync.ActivityTimer.Stop() } } catch { }
+            try { if ($global:sync.TaskbarClearTimer) { $global:sync.TaskbarClearTimer.Stop() } } catch { }
+            try { Clear-FmkTaskbarState -Sync $global:sync } catch { }
         })
 
     $window.Add_Closed({

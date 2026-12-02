@@ -280,21 +280,55 @@ if ($assetText) {
     foreach ($entry in $logoEntries) {
         $isMark = $entry.Body -match "^Color\s*=\s*'#[0-9A-Fa-f]{6}'\s*;\s*Data\s*=\s*'.+'\s*$"
         $isMono = $entry.Body -match "^Mono\s*=\s*'[^']{1,4}'\s*$"
-        $isPng = $entry.Body -match "^Png\s*=\s*'[A-Za-z0-9+/=]+'\s*$"
         $isShapes = $entry.Body -match '^Shapes\s*=\s*@\(.+\)\s*$'
-        if (-not ($isMark -or $isMono -or $isPng -or $isShapes)) {
-            $problems += "assets: entry '$($entry.Key)' is not a brand mark (Color + Data), raster icon (Png), shape set (Shapes), or monogram (Mono)"
+        if (-not ($isMark -or $isMono -or $isShapes)) {
+            $problems += "assets: entry '$($entry.Key)' is not a brand mark (Color + Data), shape set (Shapes), or monogram (Mono)"
         }
-        if ($isPng) {
-            try { [void][Convert]::FromBase64String(([regex]::Match($entry.Body, "Png\s*=\s*'([^']+)'")).Groups[1].Value) }
-            catch { $problems += "assets: entry '$($entry.Key)' has a Png value that is not valid base64" }
+        # Marks are geometry, never stored image bytes: a blob would mean a
+        # second rendering pipeline and a tile that cannot scale cleanly.
+        if ($entry.Body -match 'Png\s*=') {
+            $problems += "assets: entry '$($entry.Key)' stores image bytes (Png); draw the mark from path data instead"
         }
     }
 
     # A Logo key that resolves to nothing is not an error -- the grid falls back
     # to initials -- but it is always a typo, and a typo that renders as a
     # different-looking tile is easier to catch here than in a screenshot.
-    $logoKeys = @($logoEntries | ForEach-Object { $_.Key })
+    # Marks fetched from the publisher's own URL live in remote.ps1. They are
+    # checked here too: a bad URL or an unsupported format would otherwise only
+    # show up as a tile that silently keeps its monogram on a user's machine.
+    $remoteEntries = @()
+    $remotePath = Join-Path $SrcDir 'assets/remote.ps1'
+    if (Test-Path -LiteralPath $remotePath) {
+        $remoteText = [System.IO.File]::ReadAllText($remotePath)
+        $remoteEntries = @([regex]::Matches($remoteText, "(?m)^\s*'([A-Za-z0-9_]+)'\s*=\s*@\{([\s\S]*?)^\s*\}\s*$") |
+                ForEach-Object { @{ Key = $_.Groups[1].Value; Body = $_.Groups[2].Value } })
+        if ($remoteEntries.Count -eq 0) { $problems += 'assets: remote.ps1 defines no entries' }
+        foreach ($entry in $remoteEntries) {
+            $url = [regex]::Match($entry.Body, "Url\s*=\s*'([^']+)'").Groups[1].Value
+            if ($url -notmatch '^https://[^\s'']+$') {
+                $problems += "assets: '$($entry.Key)' has no valid https Url in remote.ps1"
+            }
+            $alt = [regex]::Match($entry.Body, "AltUrl\s*=\s*'([^']+)'").Groups[1].Value
+            if ($alt -and $alt -notmatch '^https://[^\s'']+$') {
+                $problems += "assets: '$($entry.Key)' has an AltUrl that is not https"
+            }
+            $format = [regex]::Match($entry.Body, "Format\s*=\s*'([^']+)'").Groups[1].Value
+            if (@('png', 'jpeg', 'ico', 'gif', 'bmp') -notcontains $format) {
+                $problems += "assets: '$($entry.Key)' has unsupported Format '$format' in remote.ps1"
+            }
+            $crop = [regex]::Match($entry.Body, "Crop\s*=\s*'([^']*)'").Groups[1].Value
+            if ($crop -and $crop -notmatch '^\d+,\d+,\d+,\d+$') {
+                $problems += "assets: '$($entry.Key)' has a Crop that is not 'x,y,w,h'"
+            }
+            if (-not [regex]::IsMatch($entry.Body, 'Source\s*=\s*.')) {
+                $problems += "assets: '$($entry.Key)' does not record its Source in remote.ps1"
+            }
+        }
+        Write-Host "  remote:    $($remoteEntries.Count) mark(s) fetched at run time"
+    }
+
+    $logoKeys = @($logoEntries | ForEach-Object { $_.Key }) + @($remoteEntries | ForEach-Object { $_.Key })
     $referenced = @([regex]::Matches($registry, "(?m)^\s*Logo\s*=\s*""([^""]+)""") |
             ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
     foreach ($name in $referenced) {

@@ -14,41 +14,27 @@ function Ensure-WingetInstalled {
         Add-AppxPackage -Path $bundlePath
     }
 
-    # Keep winget and its sources fresh. Their real output is streamed line by
-    # line instead of discarded: these are quick, already in memory (no
-    # process plumbing needed), and silent runs hide verification failures.
-    $hadLastExitCode = Test-Path variable:global:LASTEXITCODE
-    $oldLastExitCode = if ($hadLastExitCode) { $global:LASTEXITCODE } else { 0 }
-    try {
-        try {
-            Write-Log "Refreshing winget sources..." "Info"
-            $refreshLines = @(winget source update --disable-interactivity 2>&1 | ForEach-Object { "$_" })
-            foreach ($line in $refreshLines) {
-                if ($line -and $line.Trim()) { Write-Log $line.TrimEnd() "Info" }
-            }
-        }
-        catch {
-            Write-Log "Winget source refresh failed: $($_.Exception.Message)" "Warn"
-        }
-
-        try {
-            Write-Log "Checking winget client updates..." "Info"
-            $upgradeLines = @(winget upgrade --id Microsoft.DesktopAppInstaller --exact --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity 2>&1 | ForEach-Object { "$_" })
-            foreach ($line in $upgradeLines) {
-                if ($line -and $line.Trim()) { Write-Log $line.TrimEnd() "Info" }
-            }
-        }
-        catch {
-            Write-Log "Winget client upgrade skipped/failed: $($_.Exception.Message)" "Warn"
-        }
+    # Refreshing the source list is one network call, so it happens at most
+    # once per session (or when the caller asks). Upgrading the WinGet client
+    # itself is a separate, explicit action: doing it here made every winget
+    # task slower and made a client update failure look like a task failure.
+    # StrictMode 1.0: reading a never-set global throws, so probe first.
+    $refreshedThisProcess = $false
+    if (Test-Path variable:global:FmkWingetSourceRefreshedFor) {
+        $refreshedThisProcess = ([string]$global:FmkWingetSourceRefreshedFor -eq [string]$PID)
     }
-    finally {
-        if ($hadLastExitCode) {
-            $global:LASTEXITCODE = $oldLastExitCode
+    if (-not $refreshedThisProcess) {
+        try {
+            Write-Log "Refreshing winget source index..." "Info"
+            $refresh = Invoke-ExternalCommand -FilePath 'winget.exe' -Arguments @('source', 'update', '--disable-interactivity') -AllowFailure
+            if ($refresh -and [int]$refresh.ExitCode -ne 0) {
+                Write-Log "Winget source refresh exited $($refresh.ExitCode); continuing with the local index." "Warn"
+            }
         }
-        else {
-            Remove-Variable -Scope Global -Name LASTEXITCODE -ErrorAction SilentlyContinue
+        catch {
+            Write-Log ("Winget source refresh failed: " + (Get-FmkFriendlyError $_).Summary) "Warn"
         }
+        $global:FmkWingetSourceRefreshedFor = $PID
     }
 }
 
@@ -131,6 +117,24 @@ function Install-And-LaunchWingetPackage {
     Start-Process -FilePath $exePath
 }
 
+function Get-FmkGlobal {
+    <#
+        StrictMode 1.0 throws when reading a variable that was never set, so
+        cached session state is read through here rather than in each caller.
+        Returns $Default when the global is absent.
+    #>
+    param([Parameter(Mandatory)][string]$Name, $Default = $null)
+    if (-not (Test-Path -LiteralPath "variable:global:$Name")) { return $Default }
+    $value = Get-Variable -Name $Name -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+    if ($null -eq $value) { return $Default }
+    return $value
+}
+
+function Set-FmkGlobal {
+    param([Parameter(Mandatory)][string]$Name, $Value)
+    Set-Variable -Name $Name -Scope Global -Value $Value
+}
+
 function Test-FmkTaskCancellationRequested {
     return [bool]($global:sync -and $global:sync.CancelRequested)
 }
@@ -200,15 +204,191 @@ function Invoke-FmkWaitForProcess {
     }
 }
 
-function Test-NetworkConnectivity {
+function Get-FmkNetworkStatus {
+    <#
+        One network probe, cached briefly, that says WHY the network is not
+        usable instead of a bare false: no route at all, DNS failing, or a
+        blocked HTTPS port each need a different message for the user and a
+        different decision for the caller. No DNS settings are changed and no
+        proxy is bypassed -- this only observes.
+    #>
+    param([int]$MaxAgeSeconds = 30)
+
+    $cached = Get-FmkGlobal -Name 'FmkNetworkCache'
+    if ($cached -and ((Get-Date) - $cached.Checked).TotalSeconds -lt $MaxAgeSeconds) { return $cached }
+
+    $ping = $false
+    try { $ping = [bool](Test-Connection -ComputerName '1.1.1.1' -Count 1 -Quiet -ErrorAction Stop) }
+    catch { $ping = $false }
+
+    $dns = $false
+    $dnsError = ''
+    try { [void][System.Net.Dns]::GetHostAddresses('www.microsoft.com'); $dns = $true }
+    catch { $dnsError = $_.Exception.Message }
+
+    $tcp = $false
+    $client = $null
     try {
-        return [bool](Test-Connection -ComputerName "1.1.1.1" -Count 1 -Quiet -ErrorAction Stop)
+        $client = New-Object System.Net.Sockets.TcpClient
+        $iar = $client.BeginConnect('1.1.1.1', 443, $null, $null)
+        if ($iar.AsyncWaitHandle.WaitOne(2500)) {
+            $client.EndConnect($iar)
+            $tcp = $true
+        }
+    }
+    catch { $tcp = $false }
+    finally { if ($client) { $client.Close() } }
+
+    $state = 'Online'
+    $message = 'Network looks healthy.'
+    if (-not $ping -and -not $tcp) {
+        $state = 'Offline'
+        $message = 'No network route: the adapter is disconnected or the connection is down.'
+    }
+    elseif (-not $dns) {
+        $state = 'Dns'
+        $message = 'Connected, but DNS lookups fail, so host names cannot be resolved.'
+    }
+    elseif (-not $tcp) {
+        $state = 'Blocked'
+        $message = 'Connected and DNS works, but HTTPS (port 443) is not reachable.'
+    }
+
+    $result = [pscustomobject]@{
+        State    = $state
+        Message  = $message
+        Ping     = $ping
+        Dns      = $dns
+        Tcp443   = $tcp
+        DnsError = $dnsError
+        Checked  = Get-Date
+    }
+    Set-FmkGlobal -Name 'FmkNetworkCache' -Value $result
+    return $result
+}
+
+function Test-NetworkConnectivity {
+    <# True only when the network can actually reach a host: route, DNS and port 443. #>
+    return ((Get-FmkNetworkStatus).State -eq 'Online')
+}
+
+function Get-FmkFriendlyError {
+    <#
+        Turns a PowerShell error into one line a human can act on, plus the
+        technical detail for the log. This is what stops
+        'Exception calling "EndInvoke" with "1" argument(s)' from reaching the
+        user: invocation wrappers are peeled until the real cause is left, then
+        known network and permission failures get their own wording.
+    #>
+    param($ErrorRecord)
+
+    $ex = $ErrorRecord
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) { $ex = $ErrorRecord.Exception }
+    if (-not $ex) { return [pscustomobject]@{ Kind = 'Unknown'; Summary = 'Unknown error.'; Detail = '' } }
+
+    $detail = $ex.ToString()
+    while ($ex.InnerException -and ($ex -is [System.Reflection.TargetInvocationException] -or
+            $ex -is [System.Management.Automation.MethodInvocationException] -or
+            $ex -is [System.AggregateException] -or
+            $ex.GetType() -eq [System.Exception])) {
+        $ex = $ex.InnerException
+    }
+
+    $raw = [string]$ex.Message
+    # Strip the wrapper text PowerShell adds around method invocations.
+    $raw = [regex]::Replace($raw, '^Exception calling "[^"]+" with "\d+" argument\(s\):\s*"?', '')
+    $raw = [regex]::Replace($raw, '"\s*$', '')
+    $raw = $raw.Trim()
+    if (-not $raw) { $raw = 'The action failed without a message.' }
+
+    if ($ex -is [System.OperationCanceledException] -or $raw -match 'canceled by user') {
+        return [pscustomobject]@{ Kind = 'Canceled'; Summary = 'Canceled by user.'; Detail = $detail }
+    }
+    if ($ex -is [System.Net.WebException]) {
+        $summary = switch ($ex.Status) {
+            'NameResolutionFailure' { 'DNS lookup failed: the download host could not be resolved. Check the connection or try again later.' }
+            'ProxyNameResolutionFailure' { 'The configured proxy could not be resolved.' }
+            'ConnectFailure' { 'Could not connect to the server. The host may be blocked or offline.' }
+            'Timeout' { 'The server did not answer in time. Try again, or check the connection.' }
+            'TrustFailure' { 'The server certificate could not be verified.' }
+            'SecureChannelFailure' { 'The secure connection could not be established (TLS).' }
+            default { "The download failed ($($ex.Status)). Check the connection and try again." }
+        }
+        return [pscustomobject]@{ Kind = 'Network'; Summary = $summary; Detail = $detail }
+    }
+    if ($ex -is [System.Net.Sockets.SocketException]) {
+        $summary = switch ([int]$ex.SocketErrorCode) {
+            11001 { 'DNS lookup failed: the host name could not be resolved.' }
+            11004 { 'DNS lookup failed: no address for that host.' }
+            10060 { 'The connection timed out. The host may be blocked or offline.' }
+            10061 { 'The connection was refused by the server.' }
+            default { "The network connection failed ($($ex.SocketErrorCode))." }
+        }
+        return [pscustomobject]@{ Kind = 'Network'; Summary = $summary; Detail = $detail }
+    }
+    if ($ex -is [System.UnauthorizedAccessException]) {
+        return [pscustomobject]@{ Kind = 'Permission'; Summary = 'Access denied. Run FreeMixKit as administrator, or close the file that is in use.'; Detail = $detail }
+    }
+    if ($ex -is [System.IO.IOException]) {
+        return [pscustomobject]@{ Kind = 'File'; Summary = "A file was in use or could not be read: $raw"; Detail = $detail }
+    }
+    if ($raw.Length -gt 300) { $raw = $raw.Substring(0, 297) + '...' }
+    return [pscustomobject]@{ Kind = 'Error'; Summary = $raw; Detail = $detail }
+}
+
+function Test-FmkNetworkOrThrow {
+    <# Gate for modules that need the network: throws the diagnosis, not 'Failed'. #>
+    $net = Get-FmkNetworkStatus
+    if ($net.State -eq 'Online') { return }
+    throw [System.InvalidOperationException]::new("Network unavailable: $($net.Message)")
+}
+
+function Start-FmkApplication {
+    <#
+        Launching something, with the cancel gate in one place. A task that has
+        been cancelled must never start a process afterwards -- the old code
+        checked cancellation while waiting for a process but not before
+        starting one, which is how 'Launching GenP Patcher' could appear after
+        'Cancel requested'.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Target,
+        [string[]]$ArgumentList = @(),
+        [switch]$NoNewWindow
+    )
+
+    if (Test-FmkTaskCancellationRequested) {
+        throw [System.OperationCanceledException]::new('Task canceled by user.')
+    }
+    if (-not $Target) { throw 'No target to start.' }
+
+    $params = @{ FilePath = $Target; PassThru = $true }
+    if ($ArgumentList -and @($ArgumentList).Count -gt 0) { $params.ArgumentList = @($ArgumentList) }
+    if ($NoNewWindow) { $params.NoNewWindow = $true }
+
+    try {
+        return Start-Process @params
     }
     catch {
-        return $false
+        $friendly = Get-FmkFriendlyError $_
+        throw [System.InvalidOperationException]::new("Could not start '$Target': $($friendly.Summary)", $_.Exception)
     }
 }
 
+function Set-FmkModuleResult {
+    <#
+        Lets a module say what actually happened, instead of every non-throwing
+        module being reported as a plain success: an app that was only launched
+        is not a completed removal, and 'already up to date' is not work done.
+    #>
+    param(
+        [Parameter(Mandatory)][ValidateSet('Success', 'Launched', 'Skipped', 'NoChanges', 'Partial')][string]$Status,
+        [string]$Message = ''
+    )
+    if (-not $Script:ModuleExecutionContext) { $Script:ModuleExecutionContext = @{} }
+    $Script:ModuleExecutionContext['ResultStatus'] = $Status
+    $Script:ModuleExecutionContext['ResultMessage'] = $Message
+}
 function Get-WindowsBuildNumber {
     try {
         return [int](Get-ItemPropertyValue -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion" -Name "CurrentBuild")
@@ -249,6 +429,23 @@ function Get-SpotifyExecutablePath {
 # Lines streamed per poll tick at most: a pathological burst is paced across
 # ticks instead of freezing the UI behind thousands of synchronous log writes.
 $FmkStreamPollLines = 500
+
+function ConvertTo-FmkArgumentLine {
+    <#
+        Joins an argv array into the one string ProcessStartInfo wants, quoting
+        exactly as an argv array would: an argument containing whitespace or a
+        quote is wrapped, inner quotes are escaped. Both the streaming runner and
+        the capture runner use this, so the rule cannot drift between them.
+    #>
+    param([string[]]$Arguments = @())
+
+    $parts = foreach ($a in @($Arguments)) {
+        if ($null -eq $a -or "$a" -eq '') { continue }
+        if ("$a" -match '[\s"]') { '"' + ("$a" -replace '"', '\"') + '"' }
+        else { "$a" }
+    }
+    return (@($parts) -join ' ')
+}
 
 function Invoke-ExternalCommand {
     <#
@@ -294,13 +491,7 @@ function Invoke-ExternalCommand {
 
     Write-Log "> $FilePath $($Arguments -join ' ')" "Info"
 
-    # Quote exactly like an argv array would: Start-Process used to take the
-    # array directly, and a naive join would corrupt paths containing spaces.
-    $escapedArgs = foreach ($a in @($Arguments)) {
-        if ($null -eq $a -or "$a" -eq '') { continue }
-        if ("$a" -match '[\s"]') { '"' + ("$a" -replace '"', '\"') + '"' }
-        else { "$a" }
-    }
+    $escapedArgs = ConvertTo-FmkArgumentLine -Arguments $Arguments
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $FilePath

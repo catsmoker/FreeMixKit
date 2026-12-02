@@ -14,20 +14,33 @@ function Install-FmkWingetPackages {
         the failure behaviour cannot drift between them: a package that fails is
         logged and the remaining ones still run.
 
-        Note this deliberately does not swallow the exit code. Invoke-ModuleAction
-        turns a non-zero $LASTEXITCODE into a Failed result, which is the existing
-        behaviour and what the results CSV has always recorded.
+        The outcome is reported honestly instead of relying on the engine to read
+        a global exit code: every package installed is a success, some installed
+        is partial, none installed is a failure. Invoke-WingetPackage throws on a
+        non-zero winget exit, so this is the real result of each install.
     #>
     param([Parameter(Mandatory)][string[]]$Ids)
 
+    $ok = 0
+    $failed = @()
     foreach ($id in $Ids) {
         try {
             Install-WingetPackage -Id $id
+            $ok++
         }
         catch {
-            Write-Log "Failed package '$id': $($_.Exception.Message)" "Error"
+            $friendly = Get-FmkFriendlyError $_
+            $failed += $id
+            Write-Log "Failed package '$id': $($friendly.Summary)" "Error"
         }
     }
+
+    if ($failed.Count -eq 0) { return }
+    if ($ok -eq 0) {
+        throw "No package could be installed ($($failed.Count) failed): $($failed -join ', ')."
+    }
+    Write-Log "$ok package(s) installed, $($failed.Count) failed: $($failed -join ', ')." 'Warn'
+    Set-FmkModuleResult -Status 'Partial' -Message "$ok installed, $($failed.Count) failed"
 }
 
 # ------------------------------------------------------------------------------

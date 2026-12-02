@@ -12,14 +12,14 @@ $Modules["GenP"] = {
     <#
         GenP (Adobe Patcher).
 
-        Three sources, picked in the card's inline dropdown (registry
+        Three options, picked in the card's inline dropdown (registry
         DropdownItems; New-FmkCard parks the chosen entry's Url on $sync as
         "Selection_GenP", and this body runs on the background runspace that
         shares that synchronized state):
 
-          original        - dbzer0 guide's recommended version, searched across
-                            the same community mirrors this module always used
-                            (catsmoker contents, Mojszli, TheMythologist).
+          original        - opens the guide in the default browser and stops.
+                            Nothing is scraped, matched, downloaded or run, and
+                            there is no fallback to another source.
           themythologist  - newest GitHub release of TheMythologist/GenP.
           codefloe        - newest release of RegardlessSomewhere/GenP on
                             codefloe (a Gitea instance: same API shape as
@@ -28,7 +28,11 @@ $Modules["GenP"] = {
         The two release feeds are resolved at run time through their
         "latest release" endpoints, never a pinned tag, so the newest build is
         what gets downloaded. Nothing is executed before the High-risk
-        confirmation on the card.
+        confirmation on the card, and nothing is started at all once the task
+        has been cancelled.
+
+        There is no FreeMixKit-owned mirror in this list and no automatic
+        fallback chain between the options: what the dropdown says is what runs.
     #>
     # GitHub rejects requests without a User-Agent, and Windows PowerShell 5.1
     # can still be sitting on TLS 1.0.
@@ -177,99 +181,23 @@ $Modules["GenP"] = {
         }
 
         default {
-            # --- Original source: dbzer0 guide version across community mirrors ---
-            $guideUrl = "https://wiki.dbzer0.com/genp-guides/guide/"
-            $internxtUrl = "https://wiki.dbzer0.com/genp-guides/guide/#download-directory"
+            <#
+                Original guide: open it and finish. The user reads the guide and
+                decides what to download themselves -- no scraping, no version
+                guessing, no mirror search, no automatic fallback to another
+                source, and no executable started from here.
+            #>
+            $guideUrl = 'https://wiki.dbzer0.com/genp-guides/guide/'
 
-            # 1. Official Guide Version (Source of Truth)
-            Write-Log "Checking official GenP guide for latest recommended version..." "Info"
-            $targetVersion = "unknown"
-            try {
-                $page = Invoke-WebRequest -Uri $guideUrl -UseBasicParsing -ErrorAction Stop
-                if ($page.Content -match "GENP v([0-9\.]+)") {
-                    $targetVersion = "v" + $Matches[1]
-                    Write-Log "Official Recommended Version: $targetVersion" "Success"
-                }
-            }
-            catch {
-                Write-Log "Could not reach guide website. Cannot verify latest version." "Warn"
-            }
+            Write-Log "Opening the GenP guide in your default browser: $guideUrl" 'Info'
+            Write-Log 'This option only opens the guide; it does not download or run anything.' 'Info'
 
-            if ($targetVersion -eq "unknown") {
-                Write-Log "Opening official guide for manual download..." "Info"
-                Start-Process $internxtUrl
-                return
-            }
+            $browser = Start-FmkApplication -Target $guideUrl
+            if ($browser) { try { $browser.Dispose() } catch { } }
 
-            # 2. Attempt automated download from community mirrors (no interactive prompt)
-            # If not found, falls back to opening the official guide for manual download.
-            Write-Log "Searching community mirrors for GenP $targetVersion..." "Info"
-
-            # 3. Search Sources for matching version
-            $sources = @(
-                @{ Name = "catsmoker (Primary)"; Api = "https://api.github.com/repos/catsmoker/FreeMixKit/contents/"; Type = "Contents" },
-                @{ Name = "Mojszli"; Api = "https://api.github.com/repos/Mojszli/GenP/releases/tags/tag1"; Type = "Release" },
-                @{ Name = "TheMythologist"; Api = "https://api.github.com/repos/TheMythologist/GenP/releases"; Type = "Releases" }
-            )
-
-            $downloadUrl = $null
-            $foundFileName = $null
-
-            foreach ($source in $sources) {
-                Write-Log "Searching source: $($source.Name)..." "Info"
-                try {
-                    $data = Invoke-RestMethod -Uri $source.Api -Headers $apiHeaders -ErrorAction Stop
-
-                    if ($source.Type -eq "Contents") {
-                        $file = $data | Where-Object { $_.name -match "GenP-$([regex]::Escape($targetVersion))\.exe$" } | Select-Object -First 1
-                        if ($file) {
-                            $downloadUrl = $file.download_url
-                            $foundFileName = $file.name
-                        }
-                    }
-                    elseif ($source.Type -eq "Release") {
-                        $asset = $data.assets | Where-Object { $_.name -match "GenP-$([regex]::Escape($targetVersion))\.exe$" } | Select-Object -First 1
-                        if ($asset) {
-                            $downloadUrl = $asset.browser_download_url
-                            $foundFileName = $asset.name
-                        }
-                    }
-                    elseif ($source.Type -eq "Releases") {
-                        foreach ($rel in $data) {
-                            $asset = $rel.assets | Where-Object { $_.name -match "GenP-$([regex]::Escape($targetVersion))\.exe$" } | Select-Object -First 1
-                            if ($asset) {
-                                $downloadUrl = $asset.browser_download_url
-                                $foundFileName = $asset.name
-                                break
-                            }
-                        }
-                    }
-
-                    if ($downloadUrl) {
-                        Write-Log "Found $targetVersion at $($source.Name)!" "Success"
-                        break
-                    }
-                }
-                catch {
-                    Write-Log "Source $($source.Name) search failed." "Warn"
-                }
-            }
-
-            # 4. Download and Run
-            if ($downloadUrl) {
-                $genpPath = Join-Path $DataDownloads $foundFileName
-                if (-not (Test-Path $genpPath)) {
-                    Write-Log "Downloading $foundFileName..." "Info"
-                    Invoke-WebRequest -Uri $downloadUrl -OutFile $genpPath
-                }
-                Write-Log "Launching GenP Patcher..." "Success"
-                Start-Process $genpPath
-            }
-            else {
-                Write-Log "Could not find an automated download for $targetVersion in any source." "Warn"
-                Write-Log "Opening official guide for manual download..." "Info"
-                Start-Process $internxtUrl
-            }
+            Write-Log 'Browser opened with the GenP guide.' 'Success'
+            Set-FmkStatus 'GenP: guide opened in the browser'
+            Set-FmkModuleResult -Status 'Launched' -Message 'GenP guide opened in the browser.'
         }
     }
 }
@@ -306,62 +234,242 @@ $Modules["Monkrus"] = {
 }
 
 $Modules["WingetUpgrade"] = {
-    Ensure-WingetInstalled
-
+    <#
+        Four separate jobs, kept separate: is winget there, which version, what
+        is upgradable, and what to change. Discovery uses `list
+        --upgrade-available` (a read-only query); updates use `upgrade --all` or
+        `upgrade --id <id> --exact`. Nothing is installed merely because the card
+        was opened -- only the modes that say so change anything.
+    #>
     $mode = [string]$global:sync['Selection_WingetUpgrade']
     if (-not $mode) { $mode = 'List' }
 
-    # The same call produces the list and drives the upgrade; running it once
-    # and reading its real output keeps the card honest about what is
-    # upgradable instead of implying that something will always be updated.
-    Set-FmkStatus 'WinGet: checking for updates'
-    Write-Log 'Checking available WinGet updates...' 'Info'
-    $list = Invoke-ExternalCommand -FilePath 'winget.exe' -Arguments @(
-        'upgrade', '--include-unknown',
-        '--accept-source-agreements', '--accept-package-agreements'
-    ) -AllowFailure
-    $listCode = if ($list) { [int]$list.ExitCode } else { -1 }
-
-    # 0x8A15002B is "no applicable upgrade found", not a failure.
-    if ($listCode -ne 0 -and $listCode -ne -1978335212) {
-        Write-Log "WinGet could not list updates (exit $listCode). Review the output above." 'Warn'
-        throw "WinGet upgrade check failed (exit $listCode)."
-    }
-    if ($listCode -eq -1978335212) {
-        Write-Log 'No applicable updates found.' 'Info'
-    }
-
-    if ($mode -ne 'All') {
-        Write-Log 'Listing only. Choose "Upgrade all available" and run again to apply the updates above.' 'Info'
-        Set-FmkStatus 'WinGet: update list ready'
+    $info = Get-FmkWingetInfo
+    if (-not $info.Available) {
+        Write-Log 'WinGet is not installed, so there is nothing to query.' 'Warn'
+        Set-FmkModuleResult -Status 'Skipped' -Message 'WinGet is not installed.'
         return
     }
+    if ($info.Version) { Write-Log "WinGet client $($info.Version)" 'Info' }
+    if (-not $info.VersionOk -and $info.Error) {
+        Write-Log "WinGet answered oddly while reporting its version: $($info.Error)" 'Warn'
+    }
 
-    if ($listCode -eq -1978335212) {
+    Ensure-WingetInstalled
+
+    # Client update detection (package Microsoft.AppInstaller). Reported, never
+    # applied here: upgrading the client mid-task is what made a client update
+    # look like a failed application update.
+    $client = Get-FmkWingetClientStatus
+    if ($client.UpdateReady) {
+        Write-Log "WinGet client update available: $($client.Installed) -> $($client.Available) ($($client.PackageId)). Update it from Microsoft Store; this card leaves it alone." 'Info'
+    }
+
+    Set-FmkStatus 'WinGet: discovering updates'
+    Set-FmkProgress -Indeterminate -Text 'WinGet: reading installed packages'
+    Write-Log 'Discovering available updates...' 'Info'
+
+    $scan = Get-FmkWingetUpdates
+    if (-not $scan.Ok) {
+        Write-Log "Update discovery failed: $($scan.Message)" 'Error'
+        throw "WinGet could not read the update list: $($scan.Message)"
+    }
+
+    $updates = @($scan.Updates)
+    # Parked for the UI, so the dropdown can offer exactly these packages.
+    $global:sync['WingetUpdates'] = @($updates | ForEach-Object {
+            [pscustomobject]@{
+                Name = $_.Name; Id = $_.Id; Version = $_.Version
+                Available = $_.Available; Source = $_.Source
+            }
+        })
+
+    if ($updates.Count -eq 0) {
+        Write-Log 'No updates available: every installed package is at its newest known version.' 'Success'
         Set-FmkStatus 'WinGet: nothing to update'
+        Set-FmkModuleResult -Status 'NoChanges' -Message 'No updates available.'
         return
     }
 
-    if (Test-FmkTaskCancellationRequested) {
-        throw [System.OperationCanceledException]::new('Task canceled by user.')
+    Write-Log "$($updates.Count) update(s) available:" 'Info'
+    $shown = 0
+    foreach ($u in $updates) {
+        $shown++
+        $from = if ($u.Version) { $u.Version } else { 'unknown' }
+        Write-Log ("  {0,2}. {1} [{2}] {3} -> {4}" -f $shown, $u.Name, $u.Id, $from, $u.Available) 'Info'
+        if ($updates.Count -gt 0) {
+            Set-FmkProgress -Percent ([Math]::Min(40, [int](40 * $shown / $updates.Count))) -Text "WinGet: listed $shown of $($updates.Count)"
+        }
+        if (Test-FmkTaskCancellationRequested) {
+            throw [System.OperationCanceledException]::new('Task canceled by user.')
+        }
     }
 
-    Set-FmkStatus 'WinGet: upgrading packages'
-    Write-Log 'Upgrading all available packages...' 'Info'
-    $upgrade = Invoke-ExternalCommand -FilePath 'winget.exe' -Arguments @(
-        'upgrade', '--all', '--include-unknown',
-        '--accept-source-agreements', '--accept-package-agreements'
-    ) -AllowFailure
-    $code = if ($upgrade) { [int]$upgrade.ExitCode } else { -1 }
-    if ($code -eq 0 -or $code -eq -1978335212) {
-        Write-Log 'WinGet upgrade finished. Review the per-package lines above for anything skipped or failed.' 'Success'
-        Set-FmkStatus 'WinGet: upgrade finished'
-        try { $Script:ModuleExecutionContext['PreviousState'] = "WinGet upgrade exit $code" } catch { }
+    $pinned = @(Get-FmkWingetPinnedIds)
+    $global:sync['WingetPinnedIds'] = @($pinned)
+    if ($pinned.Count -gt 0) {
+        Write-Log "Pinned (not updated unless unpinned): $($pinned -join ', ')" 'Muted'
     }
-    else {
-        Write-Log "WinGet upgrade finished with exit $code; some packages may have failed. Review the output above." 'Warn'
-        throw "WinGet upgrade failed (exit $code)."
+
+    if ($mode -eq 'List') {
+        Write-Log 'Listing only. Pick "Upgrade all" or a specific package in the card dropdown to apply an update.' 'Info'
+        Set-FmkStatus 'WinGet: update list ready'
+        Set-FmkModuleResult -Status 'Success' -Message "$($updates.Count) update(s) available"
+        return
     }
+
+    if ($mode -eq 'All') {
+        Set-FmkStatus 'WinGet: upgrading all packages'
+        Set-FmkProgress -Percent 45 -Text 'WinGet: upgrading all packages'
+        Write-Log "Upgrading $($updates.Count) package(s)..." 'Info'
+
+        $code = Update-FmkWingetAll
+        if ($code -ne 0) {
+            # Non-zero after --all usually means some packages failed; the
+            # re-scan below is what decides, not the code alone.
+            Write-Log "winget upgrade --all exited $code ($(Get-FmkWingetExitText -Code $code))." 'Warn'
+        }
+
+        Set-FmkStatus 'WinGet: checking what remains'
+        Set-FmkProgress -Percent 85 -Text 'WinGet: verifying results'
+        $after = Get-FmkWingetUpdates -Refresh
+        # Assignment from an if-expression unrolls a one-element array, so the
+        # list is materialised explicitly: .Count on a scalar is $null.
+        $remaining = @()
+        if ($after.Ok) { $remaining = @($after.Updates) }
+        $remainingIds = @($remaining | ForEach-Object { $_.Id })
+
+        if ($remaining.Count -eq 0) {
+            Write-Log "Upgrade finished: all $($updates.Count) package(s) are now current." 'Success'
+            Set-FmkStatus 'WinGet: all packages updated'
+            try { $Script:ModuleExecutionContext['PreviousState'] = "$($updates.Count) package(s) updated" } catch { }
+            if ($code -ne 0) {
+                # exit != 0 but nothing left to do: report success with the note
+                Write-Log "The non-zero exit was not a failure of the update run (see above)." 'Info'
+            }
+            return
+        }
+
+        $doneCount = @($updates | Where-Object { $remainingIds -notcontains $_.Id }).Count
+        Write-Log "$doneCount of $($updates.Count) package(s) updated; still pending:" 'Warn'
+        foreach ($u in $remaining) {
+            $why = if ($pinned -contains $u.Id) { 'pinned' } else { 'not updated' }
+            Write-Log ("  - {0} [{1}] -> {2} ({3})" -f $u.Name, $u.Id, $u.Available, $why) 'Warn'
+        }
+        try { $Script:ModuleExecutionContext['PreviousState'] = "$doneCount of $($updates.Count) updated" } catch { }
+        if ($doneCount -eq 0) {
+            throw "No package was updated. $($remaining.Count) still pending (see output)."
+        }
+        Set-FmkModuleResult -Status 'Partial' -Message "$doneCount of $($updates.Count) updated, $($remaining.Count) still pending"
+        return
+    }
+
+    if ($mode -eq 'Selected') {
+        <#
+            Exactly the packages the chooser handed over, one at a time, so each
+            result is attributable and a cancellation stops between packages.
+            The ids came from discovery, so they are exact ids and sources.
+        #>
+        $wanted = @()
+        try { $wanted = @($global:sync['Selection_WingetIds']) } catch { $wanted = @() }
+        if ($wanted.Count -eq 0) { throw 'No packages were selected for update.' }
+
+        $targets = @($updates | Where-Object { $wanted -contains $_.Id })
+        if ($targets.Count -eq 0) {
+            throw 'None of the selected packages are still in the update list. Run the check again.'
+        }
+        if ($targets.Count -ne $wanted.Count) {
+            Write-Log ("Only {0} of {1} selected package(s) are still updatable." -f $targets.Count, $wanted.Count) 'Warn'
+        }
+
+        $okCount = 0
+        $failed = @()
+        $index = 0
+        foreach ($target in $targets) {
+            $index++
+            if (Test-FmkTaskCancellationRequested) {
+                throw [System.OperationCanceledException]::new('Task canceled by user.')
+            }
+            Set-FmkStatus "Updating $index/$($targets.Count): $($target.Name)"
+            Set-FmkProgress -Percent ([int](10 + 70 * ($index - 1) / $targets.Count)) -Text "Updating $($target.Id)"
+            Write-Log ("({0}/{1}) {2} [{3}] -> {4}" -f $index, $targets.Count, $target.Name, $target.Id, $target.Available) 'Info'
+
+            $code = Update-FmkWingetPackage -Id $target.Id -Source $target.Source
+            if ($code -eq 0) {
+                $okCount++
+                Write-Log ("  updated: {0}" -f $target.Id) 'Success'
+            }
+            elseif ($code -eq -1978335189) {
+                Write-Log ("  skipped: {0} reports no applicable update" -f $target.Id) 'Warn'
+            }
+            else {
+                $failed += $target.Id
+                Write-Log ("  failed: {0} ({1})" -f $target.Id, (Get-FmkWingetExitText -Code $code)) 'Error'
+            }
+        }
+
+        # Refresh the shared collection so both the panel and the chooser show
+        # what is actually left, not what was planned.
+        Set-FmkStatus 'WinGet: verifying results'
+        Set-FmkProgress -Percent 90 -Text 'WinGet: verifying results'
+        $after = Get-FmkWingetUpdates -Refresh
+        $remaining = @()
+        if ($after.Ok) { $remaining = @($after.Updates) }
+        $global:sync['WingetUpdates'] = @($remaining | ForEach-Object {
+                [pscustomobject]@{ Name = $_.Name; Id = $_.Id; Version = $_.Version; Available = $_.Available; Source = $_.Source }
+            })
+
+        $summary = "{0} of {1} package(s) updated" -f $okCount, $targets.Count
+        if ($failed.Count -gt 0) { $summary += "; failed: " + ($failed -join ', ') }
+        if ($remaining.Count -gt 0) { $summary += "; still pending: $($remaining.Count)" }
+
+        Write-Log ("Update finished: " + $summary + ".") $(if ($failed.Count -gt 0) { 'Warn' } else { 'Success' })
+        try { $Script:ModuleExecutionContext['PreviousState'] = $summary } catch { }
+
+        if ($okCount -eq 0 -and $failed.Count -gt 0) { throw "No package could be updated. $summary" }
+        if ($failed.Count -gt 0) {
+            Set-FmkModuleResult -Status 'Partial' -Message $summary
+            return
+        }
+        Set-FmkModuleResult -Status 'Success' -Message $summary
+        return
+    }
+
+    # Single package. The dropdown's per-package entries put the exact id in
+    # the mode slot itself, so that is read first; "Upgrade selected package"
+    # (Url='Single') reads the separately parked selection instead.
+    $target = $null
+    if ($mode -and $mode -notin @('List', 'All', 'Single')) { $target = $mode }
+    if (-not $target) {
+        try { $target = $global:sync['Selection_WingetPackage'] } catch { $target = $null }
+    }
+    if (-not $target) {
+        throw "No package selected. Run 'List available updates' first, then pick a package in the dropdown."
+    }
+    $match = @($updates | Where-Object { $_.Id -eq $target }) | Select-Object -First 1
+    if (-not $match) {
+        throw "Package '$target' is not in the current update list. Run 'List available updates' again."
+    }
+
+    Set-FmkStatus "WinGet: updating $($match.Name)"
+    Set-FmkProgress -Percent 50 -Text "WinGet: updating $($match.Id)"
+    Write-Log "Updating $($match.Name) [$($match.Id)] to $($match.Available)..." 'Info'
+
+    $code = Update-FmkWingetPackage -Id $match.Id -Source $match.Source
+    if ($code -ne 0 -and $code -ne -1978335189) {
+        Write-Log "winget upgrade --id $($match.Id) exited $code ($(Get-FmkWingetExitText -Code $code))." 'Warn'
+    }
+
+    Set-FmkStatus 'WinGet: verifying the update'
+    $after = Get-FmkWingetUpdates -Refresh
+    $still = if ($after.Ok) { @($after.Updates | Where-Object { $_.Id -eq $match.Id }) } else { @() }
+    if ($still.Count -eq 0) {
+        Write-Log "$($match.Name) is now current." 'Success'
+        Set-FmkStatus "WinGet: $($match.Name) updated"
+        try { $Script:ModuleExecutionContext['PreviousState'] = "$($match.Name) updated" } catch { }
+        return
+    }
+    throw "$($match.Name) is still listed as upgradable after the update attempt (exit $code). Review the output above."
 }
 
 $Modules["Spicetify"] = {

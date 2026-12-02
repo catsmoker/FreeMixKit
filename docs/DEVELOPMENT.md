@@ -6,8 +6,9 @@ Source of truth is `src/`; root `w.ps1` is generated. Never edit `w.ps1` directl
 src/
 ├── w.template.ps1     entry point: setup, elevation/STA relaunch, boot
 ├── xaml/ui.xaml       the WPF window
-├── theme/theme.ps1    colour tokens and Get-FmkThemedXaml
-├── assets/logos.ps1   vendored logo path data for the Software grid
+├── theme/theme.ps1    Dark/Light palettes, Get-FmkThemedXaml, Set-FmkLiveTheme
+├── assets/logos.ps1   vendored logo path data / PNGs for every card
+├── assets/icon.ps1    the window icon (generated, multi-size ICO bytes)
 ├── functions/         UI plumbing, numbered by load order:
 │   ├── 01-helpers.ps1 registry-free helpers (winget, network, external commands)
 │   ├── 02-registry.ps1 Register-Module plus risk-metadata defaults
@@ -19,7 +20,9 @@ src/
 │   ├── 08-risk.ps1    risk criteria text, tooltips, help dialog
 │   ├── 09-queue.ps1   Software installation queue
 │   ├── 10-support.ps1 About actions, Share Logs
-│   └── 11-sysreport.ps1 hardware and Windows report
+│   ├── 11-sysreport.ps1 hardware and Windows report
+│   ├── 12-taskbar.ps1 AppUserModelID, taskbar progress and overlay badges
+│   └── 13-cache.ps1   cache inventory, safe clear, card detail line
 ├── modules/           module bodies grouped by area (one key per app)
 └── registry.ps1       registration: label, risk + dimensions, Category/Group
 ```
@@ -39,6 +42,56 @@ src/
    Low/Medium/High with `RiskReason` plus dimensions and `RiskReviewed`; High
    also needs `ConfirmMessage`.
 5. Run `.\Compile.ps1 -Tests` — rebuilds `w.ps1` and runs the full suite.
+
+## Task results
+
+Modules do not decide success by returning: they either throw (failure) or
+declare an outcome with `Set-FmkModuleResult` (`Success`, `Launched`,
+`NoChanges`, `Skipped`, `Partial`). `Launched` exists because an app that was
+started is not a completed removal, and the output strip must say so. Nothing is
+inferred from `$LASTEXITCODE` any more: a module may run a diagnostic that is
+allowed to fail without failing the task.
+
+## Available updates chooser
+
+`src/functions/15-updater.ps1` owns the window, not a second update engine.
+Discovery parks one array on `$global:sync['WingetUpdates']`; the output panel
+and the window both read it. Choosing an action sets `Selection_WingetUpgrade`
+to `All`, or to `Selected` with `Selection_WingetIds`, and calls the existing
+module again, so progress, cancellation and reporting stay in one place. The
+chooser reopens with the refreshed list, at most five rounds. Click handlers in
+it read `$global:sync` rather than closing over locals, which is the same rule
+the cards follow.
+
+Activation opens in List: `Update-FmkLegacyLayout` drops the old seeded
+`Activation: Grid` entry once and marks the state file, so every later choice is
+the user's.
+
+## WinGet
+
+`src/functions/14-winget.ps1` owns every winget call. Discovery is
+`winget list --upgrade-available --include-unknown --accept-source-agreements`;
+`list` rejects `--accept-package-agreements`, and `winget upgrade` with no
+target is not a listing command (it exits 0x8A150016 with "multiple packages
+matched"). Exit codes are translated from the documented table, "nothing to do"
+codes are not failures, and the client package is `Microsoft.AppInstaller`.
+
+## Theming
+
+`src/theme/theme.ps1` is the only place colours live. Each palette key is
+substituted into the XAML text before `XamlReader.Parse`, and `Set-FmkLiveTheme`
+swaps the same keys as `SolidColorBrush` resources for an instant switch (never
+a colour string; see the note in that file). Typography roles are in the XAML
+(`Wordmark`, `SectionHeading`, `PageTitle`, `LogBox`): Bahnschrift for headings,
+Segoe UI for text, Cascadia Mono for output, all shipped with Windows.
+
+## Branding assets
+
+`tools/New-FmkAssets.ps1` renders the master mark into the multi-size
+`freemixkit_icon.ico`, writes the same bytes to `src/assets/icon.ps1`, and
+regenerates the raster logo tiles (ZapFast, Windows + Office, WinUtil). Run it
+after changing the mark; never hand-edit the generated entries.
+`docs/ASSETS.md` is the inventory of where every mark came from.
 
 ## Threading rules (load-bearing)
 

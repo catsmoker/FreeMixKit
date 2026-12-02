@@ -6,7 +6,7 @@
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource FmkBg}"
         Foreground="{DynamicResource FmkFg}"
-        FontFamily="Arial"
+        FontFamily="Segoe UI"
         FontSize="12"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
@@ -20,49 +20,209 @@
          (src/theme/theme.ps1) just before this XAML is parsed, so the window
          is born with its final colors.
 
+         At run time the same resources are replaced in place by
+         Set-FmkLiveTheme, which is why every consumer binds with
+         DynamicResource and not StaticResource.
+
          Write that placeholder pattern nowhere else in this file, not even in
          a comment: both the build check in Compile.ps1 and the runtime check in
          Get-FmkThemedXaml scan the raw text, so a stray example in prose reads
          as an undefined palette key.
 
-         Do not go back to applying the palette by writing into
-         Window.Resources after Parse. Two separate things make that fail:
-           * Writing a brush under a key that a live {DynamicResource} points
-             at makes WPF synchronously re-resolve that reference, and the
-             re-resolution throws
-                 '#FF1B1B1F' is not a valid value for property 'Background'
-             for the Window's own Background/Foreground. Writing a key that
-             nothing references is fine, so it is the invalidation, not the
-             value being written.
-           * Mutating the existing brush's Color instead does not avoid it
-             either: a brush is frozen as soon as a {DynamicResource} resolves
-             it onto a live element, and a frozen brush's Color is read-only.
+         Do not go back to applying the palette by writing a colour STRING into
+         Window.Resources after Parse: WPF replaces the reference and rejects a
+         string for a Brush property. Writing SolidColorBrush objects works,
+         which is what Set-FmkLiveTheme does.
          ==================================================================== -->
-    <SolidColorBrush x:Key="FmkBg"          Color="%%FmkBg%%"/>
-    <SolidColorBrush x:Key="FmkBgAlt"       Color="%%FmkBgAlt%%"/>
-    <SolidColorBrush x:Key="FmkCard"        Color="%%FmkCard%%"/>
-    <SolidColorBrush x:Key="FmkCardHover"   Color="%%FmkCardHover%%"/>
-    <SolidColorBrush x:Key="FmkBorder"      Color="%%FmkBorder%%"/>
-    <SolidColorBrush x:Key="FmkFg"          Color="%%FmkFg%%"/>
-    <SolidColorBrush x:Key="FmkFgMuted"     Color="%%FmkFgMuted%%"/>
-    <SolidColorBrush x:Key="FmkLabel"       Color="%%FmkLabel%%"/>
-    <SolidColorBrush x:Key="FmkAccent"      Color="%%FmkAccent%%"/>
-    <SolidColorBrush x:Key="FmkAccentHover" Color="%%FmkAccentHover%%"/>
-    <SolidColorBrush x:Key="FmkSelect"      Color="%%FmkSelect%%"/>
-    <SolidColorBrush x:Key="FmkAccentFg"    Color="%%FmkAccentFg%%"/>
-    <SolidColorBrush x:Key="FmkLogBg"       Color="%%FmkLogBg%%"/>
-    <SolidColorBrush x:Key="FmkOverlay"     Color="%%FmkOverlay%%"/>
-    <SolidColorBrush x:Key="FmkRiskLow"     Color="%%FmkRiskLow%%"/>
-    <SolidColorBrush x:Key="FmkRiskMed"     Color="%%FmkRiskMed%%"/>
-    <SolidColorBrush x:Key="FmkRiskHigh"    Color="%%FmkRiskHigh%%"/>
+    <SolidColorBrush x:Key="FmkBg"               Color="%%FmkBg%%"/>
+    <SolidColorBrush x:Key="FmkBgAlt"            Color="%%FmkBgAlt%%"/>
+    <SolidColorBrush x:Key="FmkCard"             Color="%%FmkCard%%"/>
+    <SolidColorBrush x:Key="FmkCardHover"        Color="%%FmkCardHover%%"/>
+    <SolidColorBrush x:Key="FmkBorder"           Color="%%FmkBorder%%"/>
+    <SolidColorBrush x:Key="FmkFg"               Color="%%FmkFg%%"/>
+    <SolidColorBrush x:Key="FmkFgMuted"          Color="%%FmkFgMuted%%"/>
+    <SolidColorBrush x:Key="FmkLabel"            Color="%%FmkLabel%%"/>
+    <SolidColorBrush x:Key="FmkAccent"           Color="%%FmkAccent%%"/>
+    <SolidColorBrush x:Key="FmkAccentHover"      Color="%%FmkAccentHover%%"/>
+    <SolidColorBrush x:Key="FmkAccentFg"         Color="%%FmkAccentFg%%"/>
+    <SolidColorBrush x:Key="FmkSelect"           Color="%%FmkSelect%%"/>
+    <SolidColorBrush x:Key="FmkSelectBg"         Color="%%FmkSelectBg%%"/>
+    <SolidColorBrush x:Key="FmkSelectFg"         Color="%%FmkSelectFg%%"/>
+    <SolidColorBrush x:Key="FmkFocus"            Color="%%FmkFocus%%"/>
+    <SolidColorBrush x:Key="FmkBrand"            Color="%%FmkBrand%%"/>
+    <SolidColorBrush x:Key="FmkBrandDeep"        Color="%%FmkBrandDeep%%"/>
+    <SolidColorBrush x:Key="FmkLogBg"            Color="%%FmkLogBg%%"/>
+    <SolidColorBrush x:Key="FmkOverlay"          Color="%%FmkOverlay%%"/>
+    <SolidColorBrush x:Key="FmkTipBg"            Color="%%FmkTipBg%%"/>
+    <SolidColorBrush x:Key="FmkTipFg"            Color="%%FmkTipFg%%"/>
+    <SolidColorBrush x:Key="FmkScrollThumb"      Color="%%FmkScrollThumb%%"/>
+    <SolidColorBrush x:Key="FmkScrollThumbHover" Color="%%FmkScrollThumbHover%%"/>
+    <SolidColorBrush x:Key="FmkRiskLow"          Color="%%FmkRiskLow%%"/>
+    <SolidColorBrush x:Key="FmkRiskMed"          Color="%%FmkRiskMed%%"/>
+    <SolidColorBrush x:Key="FmkRiskHigh"         Color="%%FmkRiskHigh%%"/>
+
+    <!-- The FreeMixKit mark: a ten-tooth cog around the four-pane Windows logo,
+         drawn from one geometry so the header, the About panel, the taskbar
+         badge and the window icon all show the same shape. Coordinates are a
+         24x24 grid; every consumer stretches it uniformly. The cog outline is
+         clockwise and the hub hole counter-clockwise, which punches it through
+         under the Nonzero fill rule. tools/New-FmkAssets.ps1 mirrors these
+         figures into src/assets/icon.ps1 and a test fails if they drift. -->
+    <PathGeometry x:Key="FmkBrandGeometry"
+                  FillRule="Nonzero"
+                  Figures="M10.02,3.43 L10.47,1.11 A11,11 0 0,1 13.53,1.11 L13.98,3.43 A8.8,8.8 0 0,1 15.44,3.9 L17.16,2.29 A11,11 0 0,1 19.64,4.09 L18.64,6.23 A8.8,8.8 0 0,1 19.54,7.47 L21.89,7.18 A11,11 0 0,1 22.83,10.09 L20.77,11.23 A8.8,8.8 0 0,1 20.77,12.77 L22.83,13.91 A11,11 0 0,1 21.89,16.82 L19.54,16.53 A8.8,8.8 0 0,1 18.64,17.77 L19.64,19.91 A11,11 0 0,1 17.16,21.71 L15.44,20.1 A8.8,8.8 0 0,1 13.98,20.57 L13.53,22.89 A11,11 0 0,1 10.47,22.89 L10.02,20.57 A8.8,8.8 0 0,1 8.56,20.1 L6.84,21.71 A11,11 0 0,1 4.36,19.91 L5.36,17.77 A8.8,8.8 0 0,1 4.46,16.53 L2.11,16.82 A11,11 0 0,1 1.17,13.91 L3.23,12.77 A8.8,8.8 0 0,1 3.23,11.23 L1.17,10.09 A11,11 0 0,1 2.11,7.18 L4.46,7.47 A8.8,8.8 0 0,1 5.36,6.23 L4.36,4.09 A11,11 0 0,1 6.84,2.29 L8.56,3.9 A8.8,8.8 0 0,1 10.02,3.43 Z
+                           M18.3,12 A6.3,6.3 0 1,0 5.7,12 A6.3,6.3 0 1,0 18.3,12 Z
+                           M6.2,5.6 L10.75,5.6 A0.6,0.6 0 0,1 11.35,6.2 L11.35,10.75 A0.6,0.6 0 0,1 10.75,11.35 L6.2,11.35 A0.6,0.6 0 0,1 5.6,10.75 L5.6,6.2 A0.6,0.6 0 0,1 6.2,5.6 Z
+                           M6.2,12.65 L10.75,12.65 A0.6,0.6 0 0,1 11.35,13.25 L11.35,17.8 A0.6,0.6 0 0,1 10.75,18.4 L6.2,18.4 A0.6,0.6 0 0,1 5.6,17.8 L5.6,13.25 A0.6,0.6 0 0,1 6.2,12.65 Z
+                           M13.25,5.6 L17.8,5.6 A0.6,0.6 0 0,1 18.4,6.2 L18.4,10.75 A0.6,0.6 0 0,1 17.8,11.35 L13.25,11.35 A0.6,0.6 0 0,1 12.65,10.75 L12.65,6.2 A0.6,0.6 0 0,1 13.25,5.6 Z
+                           M13.25,12.65 L17.8,12.65 A0.6,0.6 0 0,1 18.4,13.25 L18.4,17.8 A0.6,0.6 0 0,1 17.8,18.4 L13.25,18.4 A0.6,0.6 0 0,1 12.65,17.8 L12.65,13.25 A0.6,0.6 0 0,1 13.25,12.65 Z"/>
+
+    <!-- ====================================================================
+         Typography roles. Three families only, all shipped with Windows:
+         Bahnschrift (DIN-style, distinctive) for headings and the wordmark,
+         Segoe UI for everything readable, monospace for output. Fallbacks are
+         in the FontFamily strings, so a build without Bahnschrift degrades to
+         Segoe UI Semibold rather than to Arial.
+         ==================================================================== -->
+    <Style x:Key="Wordmark" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI Semibold, Segoe UI"/>
+      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    </Style>
+
+    <Style x:Key="SectionHeading" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI Semibold, Segoe UI"/>
+      <Setter Property="Foreground" Value="{DynamicResource FmkLabel}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="2,10,0,3"/>
+    </Style>
+
+    <Style x:Key="PageTitle" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI Semibold, Segoe UI"/>
+      <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- ====================================================================
+         Tooltip: the stock tooltip is a light system-chrome popup, which read
+         as a bright rectangle over the dark theme. One style, applied through
+         the implicit ToolTip key so every tooltip in the app follows.
+         ==================================================================== -->
+    <Style TargetType="ToolTip">
+      <Setter Property="Foreground" Value="{DynamicResource FmkTipFg}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="MaxWidth" Value="420"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{DynamicResource FmkTipBg}"
+                    BorderBrush="{DynamicResource FmkBorder}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="9,6">
+              <ContentPresenter/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- ====================================================================
+         Scrollbars. The stock chrome is light grey and breaks both themes, and
+         the arrows waste vertical space in a dense card list. Track is
+         transparent, thumb is a rounded pill that only shows a background on
+         hover, so it never competes with card content.
+         ==================================================================== -->
+    <Style x:Key="FmkScrollThumbStyle" TargetType="Thumb">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Border x:Name="Bd" CornerRadius="3" Background="{TemplateBinding Background}" Margin="2"/>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkScrollThumbHover}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.Thumb>
+                  <Thumb Style="{StaticResource FmkScrollThumbStyle}" Background="{DynamicResource FmkScrollThumb}"/>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="Height" Value="10"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Grid Background="Transparent">
+                  <Track x:Name="PART_Track" IsDirectionReversed="False" Orientation="Horizontal">
+                    <Track.Thumb>
+                      <Thumb Style="{StaticResource FmkScrollThumbStyle}" Background="{DynamicResource FmkScrollThumb}"/>
+                    </Track.Thumb>
+                  </Track>
+                </Grid>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- ====================================================================
+         Progress bar, determinate only. Indeterminate work is shown by the
+         fader indicator below instead: a marquee animation would keep the
+         compositor busy for as long as a task runs and cannot be paused.
+         ==================================================================== -->
+    <Style x:Key="FmkProgressBar" TargetType="ProgressBar">
+      <Setter Property="Height" Value="4"/>
+      <Setter Property="Background" Value="{DynamicResource FmkBorder}"/>
+      <Setter Property="Foreground" Value="{DynamicResource FmkRiskLow}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ProgressBar">
+            <Grid>
+              <Border x:Name="PART_Track"
+                      Background="{TemplateBinding Background}"
+                      CornerRadius="2"/>
+              <Border x:Name="PART_Indicator"
+                      Background="{TemplateBinding Foreground}"
+                      CornerRadius="2"
+                      HorizontalAlignment="Left"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
 
     <!-- ====================================================================
          Sidebar navigation button. Selection is expressed through the Tag
          property ("active") rather than mutating brushes from PowerShell, so
          the trigger order below decides precedence: the active trigger is last
          and therefore wins over the hover trigger.
-
-         Corner radius 2 throughout, matching WinUtil's ButtonCornerRadius.
          ==================================================================== -->
     <Style x:Key="NavButton" TargetType="Button">
       <Setter Property="Background" Value="Transparent"/>
@@ -76,20 +236,27 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd"
-                    Background="{TemplateBinding Background}"
-                    CornerRadius="2"
-                    Margin="0,1"
-                    Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
-            </Border>
+            <Grid>
+              <Border x:Name="Bd"
+                      Background="{TemplateBinding Background}"
+                      CornerRadius="3"
+                      Margin="0,1"
+                      Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+              </Border>
+              <!-- Active marker: a 3px brand bar, so the selected page is
+                   identifiable by shape and not by colour alone. -->
+              <Border x:Name="Mark" Width="3" HorizontalAlignment="Left" Margin="0,4"
+                      CornerRadius="2" Background="{DynamicResource FmkBrand}" Visibility="Collapsed"/>
+            </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkCardHover}"/>
               </Trigger>
               <Trigger Property="Tag" Value="active">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelect}"/>
-                <Setter Property="Foreground" Value="{DynamicResource FmkAccentFg}"/>
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelectBg}"/>
+                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                <Setter Property="Foreground" Value="{DynamicResource FmkSelectFg}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -99,15 +266,13 @@
     </Style>
 
     <!-- ====================================================================
-         Content card: one row per module. The hover fill is WinUtil's
-         AppInstallHighlightedColor; upstream lights up the whole row on
-         hover, so the card does too.
+         Content card: one row per module.
          ==================================================================== -->
     <Style x:Key="Card" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource FmkCard}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource FmkBorder}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="CornerRadius" Value="6"/>
       <Setter Property="Padding" Value="12,9"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
       <Style.Triggers>
@@ -126,18 +291,11 @@
     <!-- ====================================================================
          Grid tile: the Software page's card. The tile itself is a Button (see
          New-FmkTile), so this template carries the interaction states a plain
-         Border cannot: hover, pressed, keyboard focus, and disabled. Padding
-         is 8: the tile metrics in src/functions/06-cards.ps1 budget the
-         content against it, and the margin comes from code so the metrics stay
-         in one place.
+         Border cannot: hover, pressed, keyboard focus, and disabled.
          ==================================================================== -->
     <Style x:Key="TileButton" TargetType="Button">
       <Setter Property="Background" Value="{DynamicResource FmkCard}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource FmkBorder}"/>
-      <!-- Set here deliberately: a Button carries its own Foreground, so the
-           Window's does NOT inherit into the template's ContentPresenter. Left
-           unset, the tile name fell back to WPF's black ControlTextBrush and
-           was unreadable on the dark card. -->
       <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
@@ -147,17 +305,13 @@
                     Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="1"
-                    CornerRadius="5"
+                    CornerRadius="6"
                     Padding="6">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Top"/>
             </Border>
             <!-- The selected trigger is the ONLY writer of the selection
-                 border. Keyboard focus is deliberately NOT expressed here: an
-                 earlier IsKeyboardFocused trigger recolored this same border
-                 and always won over the selected trigger, so a deselected but
-                 still-focused tile kept a highlight-colored border until focus
-                 moved elsewhere. Focus now has its own adorner outside the
-                 tile (TileFocusVisual), so the border always agrees with the
+                 border. Keyboard focus has its own adorner outside the tile
+                 (TileFocusVisual), so the border always agrees with the
                  selection state. -->
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -180,26 +334,32 @@
       </Setter>
     </Style>
 
-    <!-- Keyboard-focus adorner for grid tiles. Drawn OUTSIDE the tile by WPF,
-         deliberately separate from the selection border (see the TileButton
-         trigger note): focus and selection must never share one border, or a
-         deselected-but-focused tile renders a stale highlight. -->
+    <!-- Keyboard-focus adorner for grid tiles, drawn OUTSIDE the tile. -->
     <Style x:Key="TileFocusVisual">
       <Setter Property="Control.Template">
         <Setter.Value>
           <ControlTemplate>
             <Rectangle Margin="-3"
-                       Stroke="{DynamicResource FmkLabel}"
+                       Stroke="{DynamicResource FmkFocus}"
                        StrokeThickness="1"
                        StrokeDashArray="2 2"
-                       RadiusX="7" RadiusY="7"/>
+                       RadiusX="8" RadiusY="8"/>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
 
-    <!-- Category chips above the Software grid. Selection is expressed through
-         the Tag property ("active"), same convention as the sidebar buttons. -->
+    <!-- Risk badge. Background is assigned per-card from the risk brush. -->
+    <Style x:Key="Pill" TargetType="Border">
+      <Setter Property="CornerRadius" Value="3"/>
+      <!-- Slim on purpose: on a 144px tile a wider pill runs into the logo box
+           in the top-right corner. -->
+      <Setter Property="Padding" Value="4,1"/>
+      <Setter Property="Margin" Value="0,0,8,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- Category chips above the Software grid. -->
     <Style x:Key="ChipButton" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
       <Setter Property="FontSize" Value="11"/>
@@ -213,7 +373,7 @@
                     Background="Transparent"
                     BorderBrush="{DynamicResource FmkBorder}"
                     BorderThickness="1"
-                    CornerRadius="9"
+                    CornerRadius="10"
                     Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
@@ -222,8 +382,9 @@
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkCardHover}"/>
               </Trigger>
               <Trigger Property="Tag" Value="active">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelect}"/>
-                <Setter Property="Foreground" Value="{DynamicResource FmkAccentFg}"/>
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelectBg}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FmkSelect}"/>
+                <Setter Property="Foreground" Value="{DynamicResource FmkSelectFg}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -232,27 +393,34 @@
       </Setter>
     </Style>
 
-    <!-- The square the logo sits in. Darker than the card so a brand mark that
-         is close to the card colour still has an edge to read against. -->
+    <!-- The square the logo sits in. -->
     <Style x:Key="LogoBox" TargetType="Border">
       <Setter Property="Width" Value="34"/>
       <Setter Property="Height" Value="34"/>
-      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="CornerRadius" Value="5"/>
       <Setter Property="Background" Value="{DynamicResource FmkBgAlt}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource FmkBorder}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="HorizontalAlignment" Value="Center"/>
     </Style>
 
-    <!-- Primary action button inside a card. WinUtil's button fill is a muted
-         blue-teal, not a saturated accent, and its corners are nearly square. -->
+    <!-- ====================================================================
+         Primary action button inside a card. Height is a MINIMUM with real
+         vertical padding, not a fixed box: a fixed 25px height with 14px
+         horizontal padding clipped the text once the label or the DPI-scaled
+         line height grew (the Stop button in the task overlay was the visible
+         case). The label now always has room and the button still lines up
+         with the 25px dropdowns beside it.
+         ==================================================================== -->
     <Style x:Key="RunButton" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource FmkAccentFg}"/>
       <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Padding" Value="14,0"/>
-      <Setter Property="Height" Value="25"/>
+      <Setter Property="Padding" Value="14,4"/>
+      <Setter Property="MinHeight" Value="26"/>
       <Setter Property="MinWidth" Value="70"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{DynamicResource ButtonFocusVisual}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
@@ -260,13 +428,16 @@
                     Background="{DynamicResource FmkAccent}"
                     BorderBrush="{DynamicResource FmkBorder}"
                     BorderThickness="1"
-                    CornerRadius="2"
+                    CornerRadius="3"
                     Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkAccentHover}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FmkFocus}"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
@@ -278,13 +449,26 @@
       </Setter>
     </Style>
 
-    <!-- Secondary / chrome button: the console collapse toggle. -->
+    <!-- Shared keyboard focus ring for flat buttons and segmented controls. -->
+    <Style x:Key="ButtonFocusVisual">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate>
+            <Rectangle Margin="-2" Stroke="{DynamicResource FmkFocus}" StrokeThickness="1" RadiusX="4" RadiusY="4"/>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Secondary / chrome button: console collapse, FX toggle, header actions. -->
     <Style x:Key="GhostButton" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource FmkFgMuted}"/>
       <Setter Property="FontSize" Value="11"/>
-      <Setter Property="Padding" Value="7,0"/>
-      <Setter Property="Height" Value="20"/>
+      <Setter Property="Padding" Value="8,3"/>
+      <Setter Property="MinHeight" Value="22"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{DynamicResource ButtonFocusVisual}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
@@ -292,7 +476,7 @@
                     Background="Transparent"
                     BorderBrush="{DynamicResource FmkBorder}"
                     BorderThickness="1"
-                    CornerRadius="2"
+                    CornerRadius="3"
                     Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
@@ -301,24 +485,80 @@
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkCardHover}"/>
                 <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
               </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FmkFocus}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
 
-    <!-- Small icon-only List/Grid toggle used in every page toolbar. The
-         glyph comes from Segoe MDL2 Assets (the Windows icon font already on
-         every supported build), so the control needs no image asset. Active
-         state rides on Tag="active", the same convention as nav and chips. -->
-    <Style x:Key="ViewToggleButton" TargetType="Button">
-      <Setter Property="Foreground" Value="{DynamicResource FmkFgMuted}"/>
-      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="Width" Value="30"/>
-      <Setter Property="Height" Value="24"/>
-      <Setter Property="Margin" Value="3,0,0,0"/>
+
+    <!-- Checkbox used by the available-updates list and its "select all" row.
+         A themed template rather than the platform default, so the box matches
+         the palette in both themes and stays crisp at any DPI. -->
+    <Style x:Key="FmkCheckBox" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
+      <Setter Property="FontSize" Value="12"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="Box" Width="16" Height="16" CornerRadius="3"
+                      Background="{DynamicResource FmkBg}"
+                      BorderBrush="{DynamicResource FmkBorder}"
+                      BorderThickness="1"
+                      VerticalAlignment="Center">
+                <Path x:Name="Tick" Data="M1,5 L4.5,8.5 L11,1.5"
+                      Stroke="{DynamicResource FmkAccentFg}"
+                      StrokeThickness="1.8"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Visibility="Collapsed"/>
+              </Border>
+              <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource FmkAccent}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource FmkAccent}"/>
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource FmkAccentHover}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource FmkFocus}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45"/>
+                <Setter Property="Cursor" Value="Arrow"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Compact segmented control used by the theme selector. Tag="active"
+         marks the chosen theme, same convention as nav and chips. -->
+    <Style x:Key="SegmentedButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource FmkFgMuted}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Padding" Value="9,3"/>
+      <Setter Property="MinWidth" Value="40"/>
+      <Setter Property="MinHeight" Value="22"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{DynamicResource ButtonFocusVisual}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
@@ -326,7 +566,9 @@
                     Background="Transparent"
                     BorderBrush="{DynamicResource FmkBorder}"
                     BorderThickness="1"
-                    CornerRadius="2">
+                    CornerRadius="3"
+                    Margin="0,0,3,0"
+                    Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -335,9 +577,47 @@
                 <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
               </Trigger>
               <Trigger Property="Tag" Value="active">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelect}"/>
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelectBg}"/>
                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FmkSelect}"/>
-                <Setter Property="Foreground" Value="{DynamicResource FmkAccentFg}"/>
+                <Setter Property="Foreground" Value="{DynamicResource FmkSelectFg}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Small icon-only List/Grid toggle used in every page toolbar. The
+         glyph comes from Segoe MDL2 Assets. Active state rides on Tag. -->
+    <Style x:Key="ViewToggleButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource FmkFgMuted}"/>
+      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Width" Value="30"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="Margin" Value="3,0,0,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{DynamicResource ButtonFocusVisual}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd"
+                    Background="Transparent"
+                    BorderBrush="{DynamicResource FmkBorder}"
+                    BorderThickness="1"
+                    CornerRadius="3">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkCardHover}"/>
+                <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
+              </Trigger>
+              <Trigger Property="Tag" Value="active">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelectBg}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FmkSelect}"/>
+                <Setter Property="Foreground" Value="{DynamicResource FmkSelectFg}"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
@@ -356,26 +636,7 @@
       <Setter Property="Margin" Value="0,0,6,0"/>
     </Style>
 
-    <!-- Group heading inside a page. Cyan, matching WinUtil's label colour. -->
-    <Style x:Key="SectionHeading" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource FmkLabel}"/>
-      <Setter Property="FontSize" Value="11"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Margin" Value="2,10,0,3"/>
-    </Style>
-
-    <!-- Risk badge. Background is assigned per-card from the risk brush. -->
-    <Style x:Key="Pill" TargetType="Border">
-      <Setter Property="CornerRadius" Value="2"/>
-      <!-- Slim on purpose: on a 144px tile a wider pill runs into the logo box
-           in the top-right corner. -->
-      <Setter Property="Padding" Value="4,1"/>
-      <Setter Property="Margin" Value="0,0,8,0"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-    </Style>
-
-    <!-- Search box. Height and width follow WinUtil's SearchBarWidth /
-         SearchBarHeight so the header keeps a compact 50px row. -->
+    <!-- Search box. -->
     <Style x:Key="SearchBox" TargetType="TextBox">
       <Setter Property="Background" Value="{DynamicResource FmkBg}"/>
       <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
@@ -388,22 +649,26 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TextBox">
-            <Border Background="{TemplateBinding Background}"
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="2">
+                    CornerRadius="3">
               <ScrollViewer x:Name="PART_ContentHost"
                             Margin="{TemplateBinding Padding}"
                             VerticalAlignment="Center"/>
             </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FmkFocus}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
 
-    <!-- Placeholder shown while the search box is empty. WPF has no native
-         watermark, so this sits on top of the TextBox and hides itself as soon
-         as there is text. -->
+    <!-- Placeholder shown while the search box is empty. -->
     <Style x:Key="SearchHint" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource FmkFgMuted}"/>
       <Setter Property="FontSize" Value="12"/>
@@ -418,14 +683,14 @@
       </Style.Triggers>
     </Style>
 
-    <!-- Log output pane. -->
+    <!-- Log output pane. Monospace at 12 for terminal output. -->
     <Style x:Key="LogBox" TargetType="RichTextBox">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
       <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="IsReadOnly" Value="True"/>
       <Setter Property="IsDocumentEnabled" Value="False"/>
-      <Setter Property="FontFamily" Value="Consolas"/>
+      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Padding" Value="14,2,14,8"/>
       <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
@@ -441,34 +706,27 @@
     </Style>
 
     <!-- ====================================================================
-         Card dropdown rows (FmkComboBox). Explicit template, not
-         DisplayMemberPath: the stock selection box only mirrors ItemTemplate,
-         so a path-based display shows the item's ToString in the closed box.
-         DropdownItems entries are { Name, Url } hashtables.
+         Inline option dropdown on a card (New-FmkCard, driven by the
+         registry's DropdownItems). A full custom template rather than plain
+         property setters: the stock WPF chrome paints itself light no matter
+         what Background it is given, and the dropdown popup is a separate
+         visual tree that never sees this control's colors.
          ==================================================================== -->
     <DataTemplate x:Key="FmkDropdownItemTemplate">
       <TextBlock Text="{Binding Name}"/>
     </DataTemplate>
 
-    <!-- ====================================================================
-         Inline option dropdown on a card (New-FmkCard, driven by the
-         registry's DropdownItems). A full custom template rather than plain
-         property setters: the stock WPF chrome paints itself light no matter
-         what Background it is given, and the dropdown popup is a separate
-         visual tree that never sees this control's colors, which left the
-         selected text light on light. Box, arrow, popup, and item states are
-         all themed here so the control matches the rest of the window.
-         ==================================================================== -->
     <Style x:Key="FmkComboBox" TargetType="ComboBox">
       <Setter Property="Background" Value="{DynamicResource FmkBg}"/>
       <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource FmkBorder}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Height" Value="25"/>
+      <Setter Property="Height" Value="26"/>
       <Setter Property="MinWidth" Value="160"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{DynamicResource ButtonFocusVisual}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ComboBox">
@@ -477,11 +735,7 @@
                       Background="{TemplateBinding Background}"
                       BorderBrush="{TemplateBinding BorderBrush}"
                       BorderThickness="{TemplateBinding BorderThickness}"
-                      CornerRadius="2"/>
-              <!-- Sits above the chrome but below the content presenter
-                   (which is hit-test invisible), so a click anywhere on the
-                   box toggles the popup. The arrow lives in this template
-                   because the toggle is what draws it. -->
+                      CornerRadius="3"/>
               <ToggleButton x:Name="ToggleButton"
                             Focusable="False"
                             ClickMode="Press"
@@ -527,7 +781,7 @@
                           Background="{DynamicResource FmkBgAlt}"
                           BorderBrush="{DynamicResource FmkBorder}"
                           BorderThickness="1"
-                          CornerRadius="2">
+                          CornerRadius="3">
                     <ScrollViewer Margin="4" SnapsToDevicePixels="True">
                       <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
                     </ScrollViewer>
@@ -537,10 +791,10 @@
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsDropDownOpen" Value="True">
-                <Setter TargetName="DropDownBorder" Property="BorderBrush" Value="{DynamicResource FmkLabel}"/>
+                <Setter TargetName="DropDownBorder" Property="BorderBrush" Value="{DynamicResource FmkFocus}"/>
               </Trigger>
               <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FmkLabel}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FmkFocus}"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
@@ -552,8 +806,6 @@
       </Setter>
     </Style>
 
-    <!-- Rows inside the card dropdown. IsHighlighted covers the keyboard and
-         mouse pass; IsSelected then wins over it for the committed choice. -->
     <Style x:Key="FmkComboBoxItem" TargetType="ComboBoxItem">
       <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
       <Setter Property="Background" Value="Transparent"/>
@@ -564,7 +816,7 @@
             <Border x:Name="Bd"
                     Background="{TemplateBinding Background}"
                     Padding="{TemplateBinding Padding}"
-                    CornerRadius="2"
+                    CornerRadius="3"
                     SnapsToDevicePixels="True">
               <ContentPresenter/>
             </Border>
@@ -573,8 +825,8 @@
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkCardHover}"/>
               </Trigger>
               <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelect}"/>
-                <Setter Property="Foreground" Value="{DynamicResource FmkAccentFg}"/>
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelectBg}"/>
+                <Setter Property="Foreground" Value="{DynamicResource FmkSelectFg}"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.5"/>
@@ -587,18 +839,14 @@
 
   </Window.Resources>
 
-  <!-- Named so the console toggle can reach the log row as
-       RootGrid.RowDefinitions[2]. Indexed rather than named on the
-       RowDefinition itself: that is a FrameworkContentElement, and
-       Window.FindName is not guaranteed to surface one. -->
   <Grid x:Name="RootGrid">
     <Grid.RowDefinitions>
-      <RowDefinition Height="50"/>
+      <RowDefinition Height="52"/>
       <RowDefinition Height="*"/>
       <!-- The console starts collapsed to its OUTPUT strip: the window is a
            tool launcher first, so the log only takes real estate once the user
            asks for it. Set-FmkConsoleExpanded owns this height at run time. -->
-      <RowDefinition Height="32"/>
+      <RowDefinition Height="34"/>
     </Grid.RowDefinitions>
 
     <!-- ==================================================================
@@ -608,7 +856,7 @@
             Background="{DynamicResource FmkBgAlt}"
             BorderBrush="{DynamicResource FmkBorder}"
             BorderThickness="0,0,0,1"
-            Padding="18,0">
+            Padding="16,0">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto"/>
@@ -618,20 +866,48 @@
         </Grid.ColumnDefinitions>
 
         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-          <!-- Monospace wordmark: WinUtil sets HeaderFontFamily to Consolas. -->
-          <TextBlock Text="FreeMixKit" FontFamily="Consolas" FontSize="16" FontWeight="Bold"
-                     Foreground="{DynamicResource FmkFg}" VerticalAlignment="Center"/>
+          <!-- The master brand mark, drawn from the same geometry as the
+               window icon and the About panel. -->
+          <Border Width="28" Height="28" CornerRadius="6"
+                  Background="{DynamicResource FmkBg}"
+                  BorderBrush="{DynamicResource FmkBorder}"
+                  BorderThickness="1" Margin="0,0,10,0">
+            <Path Data="{DynamicResource FmkBrandGeometry}"
+                  Fill="{DynamicResource FmkBrand}"
+                  Stretch="Uniform" Width="17" Height="17"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <TextBlock Style="{DynamicResource Wordmark}" Text="FreeMixKit" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="VersionBadge" FontSize="11" Margin="8,3,0,0"
-                     Foreground="{DynamicResource FmkFgMuted}" VerticalAlignment="Center"/>
+                     Foreground="{DynamicResource FmkFgMuted}" VerticalAlignment="Center"
+                     FontFamily="Cascadia Mono, Consolas"/>
         </StackPanel>
 
-        <Button Grid.Column="2" x:Name="GlobalRiskHelpButton"
-                Style="{DynamicResource GhostButton}"
-                Content="Risk ratings?"
-                Margin="0,0,8,0"
-                VerticalAlignment="Center"
-                ToolTip="What do Low, Medium, and High mean?"/>
-        <Grid Grid.Column="3" Width="200" Height="26" HorizontalAlignment="Right">
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+          <!-- Theme selector. Uid carries the theme choice; Tag="active" marks
+               the current one. "Auto" follows Windows' app-mode setting. -->
+          <StackPanel x:Name="ThemeSelector" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="ThemeDark" Style="{DynamicResource SegmentedButton}" Content="Dark" Uid="Dark"
+                    ToolTip="Dark theme"/>
+            <Button x:Name="ThemeLight" Style="{DynamicResource SegmentedButton}" Content="Light" Uid="Light"
+                    ToolTip="Light theme"/>
+            <Button x:Name="ThemeSystem" Style="{DynamicResource SegmentedButton}" Content="Auto" Uid="System"
+                    ToolTip="Follow the Windows app theme"/>
+          </StackPanel>
+          <Button x:Name="MotionToggle" Style="{DynamicResource GhostButton}"
+                  Content="FX" Margin="5,0,0,0" MinWidth="30"
+                  AutomationProperties.Name="Toggle playful messages and animation"
+                  ToolTip="Playful status messages and loading animation"/>
+          <Button x:Name="GlobalRiskHelpButton"
+                  Style="{DynamicResource GhostButton}"
+                  Content="?"
+                  AutomationProperties.Name="Risk ratings help"
+                  Margin="5,0,0,0"
+                  VerticalAlignment="Center"
+                  ToolTip="What do Low, Medium, and High mean?"/>
+        </StackPanel>
+
+        <Grid Grid.Column="3" Width="160" Height="26" HorizontalAlignment="Right">
           <TextBox x:Name="SearchBox"
                    Style="{DynamicResource SearchBox}"
                    ToolTip="Filter modules on the current page"/>
@@ -653,9 +929,14 @@
               Background="{DynamicResource FmkBgAlt}"
               BorderBrush="{DynamicResource FmkBorder}"
               BorderThickness="0,0,1,0">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,10">
-          <StackPanel x:Name="NavPanel"/>
-        </ScrollViewer>
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="PAGES" Margin="16,12,0,4"
+                     FontSize="9" FontWeight="SemiBold"
+                     Foreground="{DynamicResource FmkFgMuted}"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,0,8,10">
+            <StackPanel x:Name="NavPanel"/>
+          </ScrollViewer>
+        </DockPanel>
       </Border>
 
       <Grid Grid.Column="1" x:Name="MainContent">
@@ -671,7 +952,10 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <Border Grid.Row="0" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
-            <StackPanel x:Name="toolbar_System" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            <Grid>
+              <TextBlock Text="System" Style="{DynamicResource PageTitle}"/>
+              <StackPanel x:Name="toolbar_System" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            </Grid>
           </Border>
           <ScrollViewer Grid.Row="1" x:Name="scroll_System"
                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -686,7 +970,10 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <Border Grid.Row="0" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
-            <StackPanel x:Name="toolbar_Utilities" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            <Grid>
+              <TextBlock Text="Utilities" Style="{DynamicResource PageTitle}"/>
+              <StackPanel x:Name="toolbar_Utilities" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            </Grid>
           </Border>
           <ScrollViewer Grid.Row="1" x:Name="scroll_Utilities"
                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -696,8 +983,7 @@
         </Grid>
 
         <!-- The Software page carries its own action bar, sort/view toolbar
-             and category chips above the scroller. The inner scroller is what
-             the filter resets via ScrollToTop. -->
+             and category chips above the scroller. -->
         <Grid x:Name="page_Software" Visibility="Collapsed">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -710,8 +996,6 @@
                   BorderBrush="{DynamicResource FmkBorder}"
                   BorderThickness="0,0,0,1"
                   Padding="16,6">
-            <!-- Three columns: the header already carries the global
-                 "Risk ratings?" button, so the bar does not repeat it. -->
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
@@ -736,8 +1020,6 @@
                          TextWrapping="Wrap"/>
             </Grid>
           </Border>
-          <!-- Sort and view controls. Fixed above the chips so they stay
-               reachable at any scroll offset. -->
           <Border Grid.Row="1" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
             <Grid>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
@@ -750,11 +1032,6 @@
               <StackPanel x:Name="toolbar_Software" Orientation="Horizontal" HorizontalAlignment="Right"/>
             </Grid>
           </Border>
-          <!-- Chips and the match count share one row. The chips WRAP rather
-               than living in a horizontal scroller: with ten groups the last
-               one was permanently half-cut at the right edge, which reads as a
-               bug next to a scrollbar that barely shows. A second line is
-               cheaper than a chip nobody can press. -->
           <Grid Grid.Row="2" Margin="16,0,16,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
@@ -768,8 +1045,7 @@
           </Grid>
           <!-- Plain properties, deliberately NOT Style=PageScroll: that style
                hides the element until Set-FmkPage shows it, and visibility is
-               toggled on the outer page_Software Grid instead. Styling this
-               scroller with it would collapse the whole card area for good. -->
+               toggled on the outer page_Software Grid instead. -->
           <ScrollViewer Grid.Row="3" x:Name="scroll_Software"
                         VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled"
@@ -784,7 +1060,10 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <Border Grid.Row="0" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
-            <StackPanel x:Name="toolbar_Activation" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            <Grid>
+              <TextBlock Text="Activation" Style="{DynamicResource PageTitle}"/>
+              <StackPanel x:Name="toolbar_Activation" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            </Grid>
           </Border>
           <ScrollViewer Grid.Row="1" x:Name="scroll_Activation"
                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -799,7 +1078,10 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <Border Grid.Row="0" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
-            <StackPanel x:Name="toolbar_About" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            <Grid>
+              <TextBlock Text="About" Style="{DynamicResource PageTitle}"/>
+              <StackPanel x:Name="toolbar_About" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            </Grid>
           </Border>
           <ScrollViewer Grid.Row="1" x:Name="scroll_About"
                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -817,31 +1099,103 @@
 
       </Grid>
 
-      <!-- Loading overlay: shown by Set-FmkBusyNow while an exclusive task
-           runs. It dims the sidebar and pages and swallows mouse input there
-           (a set Background is hit-test visible), while the log pane below
-           stays visible so output keeps streaming and the shared progress bar
-           stays in view. Cancel lives here so it stays clickable. -->
+      <!-- ==================================================================
+           Task overlay. Shown by Set-FmkBusyNow while an exclusive task runs.
+           It dims the sidebar and pages and swallows mouse input there (a set
+           Background is hit-test visible), keeps the operation identity,
+           playful line, technical status, elapsed time, progress and the stop
+           action visible, and lets it be dismissed without killing the task:
+           the log pane stays fully interactive outside the scrim.
+           ================================================================== -->
       <Grid x:Name="BusyOverlay" Grid.ColumnSpan="2" Visibility="Collapsed"
             Background="{DynamicResource FmkOverlay}">
         <Border Style="{DynamicResource Card}"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                MinWidth="300" MaxWidth="440">
-          <StackPanel>
-            <TextBlock x:Name="BusyOverlayText" Text="Working..."
-                       FontSize="13" FontWeight="SemiBold"
-                       HorizontalAlignment="Center" TextWrapping="Wrap"/>
-            <ProgressBar x:Name="BusyOverlaySpinner" IsIndeterminate="True"
-                         Width="220" Height="4" Margin="0,12,0,0"
-                         HorizontalAlignment="Center"/>
-            <Button x:Name="TaskCancelButton"
-                    Style="{DynamicResource GhostButton}"
-                    Content="Stop task"
-                    Margin="0,12,0,0" Padding="14,4"
-                    HorizontalAlignment="Center"
-                    Visibility="Collapsed"
-                    ToolTip="Stop the active process and any child processes; partial changes may remain"/>
-          </StackPanel>
+                MinWidth="380" MaxWidth="520" Padding="22,18">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Row 0: brand activity bars, operation name, elapsed time -->
+            <Grid Grid.Row="0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+
+              <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0"
+                          Height="20">
+                <Border x:Name="OverlayBar1" Width="4" Height="6" CornerRadius="2"
+                        Background="{DynamicResource FmkBrand}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                <Border x:Name="OverlayBar2" Width="4" Height="12" CornerRadius="2"
+                        Background="{DynamicResource FmkBrand}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                <Border x:Name="OverlayBar3" Width="4" Height="17" CornerRadius="2"
+                        Background="{DynamicResource FmkBrand}" VerticalAlignment="Center"/>
+              </StackPanel>
+
+              <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="BusyOverlayTitle" Text="Working"
+                           FontFamily="Bahnschrift, Segoe UI Semibold, Segoe UI"
+                           FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock x:Name="BusyOverlayPlayful" Text=""
+                           FontSize="11" Margin="0,2,0,0"
+                           Foreground="{DynamicResource FmkBrand}"
+                           TextWrapping="Wrap" Visibility="Collapsed"/>
+              </StackPanel>
+
+              <TextBlock Grid.Column="2" x:Name="BusyOverlayElapsed" Text=""
+                         FontFamily="Cascadia Mono, Consolas" FontSize="11"
+                         Foreground="{DynamicResource FmkFgMuted}"
+                         VerticalAlignment="Top" Margin="12,1,0,0"/>
+            </Grid>
+
+            <!-- Row 1: technical status. Never a fabricated percentage. -->
+            <TextBlock Grid.Row="1" x:Name="BusyOverlayText" Text="Working..."
+                       FontSize="12" Margin="0,10,0,0"
+                       Foreground="{DynamicResource FmkFgMuted}"
+                       TextWrapping="Wrap"/>
+
+            <!-- Row 2: progress. The bar carries only measured values; the
+                 fader strip above is the indeterminate activity signal. -->
+            <ProgressBar Grid.Row="2" x:Name="BusyOverlaySpinner"
+                         Style="{DynamicResource FmkProgressBar}"
+                         Height="5" Margin="0,14,0,0"
+                         Visibility="Collapsed"/>
+
+            <!-- Row 3: end state, set by Set-FmkTaskComplete -->
+            <StackPanel Grid.Row="3" x:Name="BusyOverlayResult" Orientation="Horizontal"
+                        Margin="0,12,0,0" Visibility="Collapsed">
+              <Border x:Name="BusyOverlayResultPill" CornerRadius="3" Padding="6,2" VerticalAlignment="Center">
+                <TextBlock x:Name="BusyOverlayResultText" Text="" FontSize="10"
+                           FontWeight="SemiBold" Foreground="{DynamicResource FmkBg}"/>
+              </Border>
+              <TextBlock x:Name="BusyOverlayResultMessage" Text="" FontSize="11"
+                         Margin="8,0,0,0" VerticalAlignment="Center"
+                         Foreground="{DynamicResource FmkFgMuted}" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <!-- Row 4: actions. MinHeight + real padding, so the label cannot
+                 clip at any DPI (the old fixed 20px ghost button did). -->
+            <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"
+                        Margin="0,16,0,0">
+              <Button x:Name="BusyOverlayDismissButton"
+                      Style="{DynamicResource GhostButton}"
+                      Content="Run in background" MinWidth="130" Padding="14,5"
+                      Margin="0,0,8,0"
+                      ToolTip="Hide this overlay; the task keeps running and output keeps streaming" Visibility="Collapsed"/>
+              <Button x:Name="TaskCancelButton"
+                      Style="{DynamicResource RunButton}"
+                      Content="Stop task" MinWidth="120" Padding="16,5"
+                      Visibility="Collapsed"
+                      ToolTip="Stop the active process and any child processes; partial changes may remain"/>
+            </StackPanel>
+          </Grid>
         </Border>
       </Grid>
     </Grid>
@@ -859,8 +1213,10 @@
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" Margin="14,6,14,4">
+        <Grid Grid.Row="0" Margin="14,5,14,4">
           <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
@@ -869,37 +1225,57 @@
           </Grid.ColumnDefinitions>
 
           <TextBlock Grid.Column="0" Text="OUTPUT"
+                     FontFamily="Bahnschrift, Segoe UI Semibold, Segoe UI"
                      FontSize="10" FontWeight="SemiBold"
                      Foreground="{DynamicResource FmkFgMuted}"
                      VerticalAlignment="Center"/>
 
-          <ProgressBar x:Name="ProgressBar" Grid.Column="1"
-                       Height="4" Margin="12,0"
+          <!-- Activity indicator: three faders that only animate while a task
+               runs. Heights are driven by Set-FmkActivity on a 120 ms timer,
+               which is stopped the moment the task ends, so an idle window
+               costs no CPU. Static equal bars when motion is disabled. -->
+          <StackPanel Grid.Column="1" x:Name="OutputActivity" Orientation="Horizontal"
+                      Height="14" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed">
+            <Border x:Name="OutputBar1" Width="3" Height="5" CornerRadius="1.5"
+                    Background="{DynamicResource FmkBrand}" VerticalAlignment="Center" Margin="0,0,2,0"/>
+            <Border x:Name="OutputBar2" Width="3" Height="9" CornerRadius="1.5"
+                    Background="{DynamicResource FmkBrand}" VerticalAlignment="Center" Margin="0,0,2,0"/>
+            <Border x:Name="OutputBar3" Width="3" Height="13" CornerRadius="1.5"
+                    Background="{DynamicResource FmkBrand}" VerticalAlignment="Center"/>
+          </StackPanel>
+
+          <ProgressBar x:Name="ProgressBar" Grid.Column="2"
+                       Style="{DynamicResource FmkProgressBar}"
+                       Width="140" Margin="12,0,0,0"
                        Minimum="0" Maximum="100" Value="0"
-                       Foreground="{DynamicResource FmkRiskLow}"
-                       Background="Transparent" BorderThickness="0"
                        Visibility="Collapsed"
                        VerticalAlignment="Center"/>
 
           <!-- Numeric percentage for the shared bar. Empty (not zero) whenever
-               no measured percentage exists, so an indeterminate task never
-               shows a fabricated number. -->
-          <TextBlock Grid.Column="2" x:Name="ProgressPercent"
+               no measured percentage exists, so no number is ever invented. -->
+          <TextBlock Grid.Column="3" x:Name="ProgressPercent"
                      Text=""
-                     FontSize="11" Margin="0,0,10,0" MinWidth="34"
+                     FontFamily="Cascadia Mono, Consolas"
+                     FontSize="11" Margin="10,0,10,0"
                      Foreground="{DynamicResource FmkFgMuted}"
                      VerticalAlignment="Center"/>
 
-          <TextBlock Grid.Column="3" x:Name="StatusText"
+          <TextBlock Grid.Column="4" x:Name="StatusText"
                      Text="Ready"
                      FontSize="11" Margin="0,0,10,0"
                      Foreground="{DynamicResource FmkFgMuted}"
-                     VerticalAlignment="Center"/>
+                     VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis"/>
 
-          <Button x:Name="LogToggle" Grid.Column="4"
+          <Button x:Name="LogToggle" Grid.Column="5"
                   Style="{DynamicResource GhostButton}"
                   Content="&#x25B2;"
                   ToolTip="Show or hide the output pane"/>
+
+          <Button x:Name="AboutButton" Grid.Column="6"
+                  Style="{DynamicResource GhostButton}"
+                  Content="?" Margin="6,0,0,0" MinWidth="24"
+                  ToolTip="About FreeMixKit"/>
         </Grid>
 
         <RichTextBox x:Name="LogBox" Grid.Row="1" Style="{DynamicResource LogBox}"/>

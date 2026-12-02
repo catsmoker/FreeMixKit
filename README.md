@@ -5,11 +5,13 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-blue)
 [![GitHub stars](https://github.com/catsmoker/FreeMixKit/stargazers)](https://github.com/catsmoker/FreeMixKit/stargazers)
 
-A Windows toolbox in one PowerShell file: a WPF desktop app that bundles system maintenance, developer setup, everyday utilities, and activation helpers. **54 entries across 5 pages, one window, no installer.**
+A Windows toolbox in one PowerShell file: a WPF desktop app that bundles system maintenance, developer setup, everyday utilities, and activation helpers. **55 entries across 5 pages, one window, no installer.**
 
-| Main window | Software |
+| Main window (dark) | Software (light, grid) |
 |---|---|
 | ![Main window](screenshot.png) | ![Software page](screenshot-software.png) |
+
+Asset sources and licences are listed in [`docs/ASSETS.md`](docs/ASSETS.md).
 
 ## Highlights
 
@@ -19,7 +21,9 @@ A Windows toolbox in one PowerShell file: a WPF desktop app that bundles system 
 - **Independent installs:** every app is its own card with a verified WinGet ID, falling back to the vendor's download page. Nothing installs another card's packages.
 - **Risk ratings:** untagged for ordinary verified installs; Low/Medium/High carry the reason, dimensions, and evidence on hover.
 - **Honest progress:** measured percentage when it exists, indeterminate when it does not, never a fabricated number.
-- **List or Grid, your choice:** every card page switches between compact rows (default) and responsive logo tiles; the choice and the Software sort order persist in `%TEMP%\FreeMixKit\ui-state.json`.
+- **Dark, Light or System theme:** one central palette, switched live from the header and remembered in `%TEMP%\FreeMixKit\ui-state.json`; Bahnschrift headings, Segoe UI body and mono output, all shipped with Windows.
+- **List or Grid, your choice:** every card page switches between compact rows (default) and responsive logo tiles; the choice and the Software sort order persist in the same state file.
+- **Cache card:** About > Maintenance shows the real size of FreeMixKit's own temporary downloads and clears them safely (never the log folder, never a running task, never a link target).
 - **Small-window friendly:** resizable from 720x460 up, with wrapping toolbars and cards that reflow instead of clipping.
 - **Real icons:** every card carries a vendored brand mark or a standard tool glyph; nothing is fetched at startup and missing art falls back to initials.
 - **Self-elevating:** requests admin once and relaunches with `-STA`, which the WPF UI needs.
@@ -32,7 +36,7 @@ A Windows toolbox in one PowerShell file: a WPF desktop app that bundles system 
 | **System** (5) | System cleanup, DISM/SFC repair (4 modes), MRT + KVRT scan, hardware/Windows report, WinGet upgrade |
 | **Software** (35) | Development, Productivity, Video & Image, Gaming, Maintenance, Media, Messaging, Browsers, File Sharing |
 | **Activation** (6) | MAS, IAS, Adobe CC, GenP (3 sources), Adobe Cleaner, Monkrus picker |
-| **About** (3) | Repository, website, desktop shortcut — plus Report Issue and Share Logs buttons |
+| **About** (4) | Repository, website, desktop shortcut, Clear FreeMixKit Cache — plus Report Issue and Share Logs buttons |
 
 ## Requirements
 

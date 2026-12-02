@@ -234,17 +234,88 @@ function New-FmkLogoPath {
     }
 }
 
+function New-FmkLogoShapes {
+    <#
+        Renders a multi-part mark (several filled or stroked sub-paths on one
+        shared authoring grid) into a square Viewbox, or $null when nothing
+        usable came out of it.
+
+        The sub-paths share ONE coordinate system, which is not necessarily
+        24x24 (Vesktop is authored on 1024). The union of every sub-path's
+        bounds becomes the canvas and each path is translated into it, so the
+        layers keep their relative positions and scale together. Giving each
+        sub-path its own Stretch=Uniform box used to let DirectX's cross outgrow
+        its hexagon and drew a 1024-unit mark entirely outside the tile.
+
+        Shared by the card tiles and the available-updates list.
+    #>
+    param($Shapes, [double]$Size)
+
+    $geometries = New-Object System.Collections.ArrayList
+    foreach ($shape in @($Shapes)) {
+        try { [void]$geometries.Add([System.Windows.Media.Geometry]::Parse("F1 $([string]$shape.Data)")) }
+        catch { [void]$geometries.Add($null) }
+    }
+
+    $union = [System.Windows.Rect]::Empty
+    foreach ($geometry in $geometries) {
+        if ($geometry) {
+            if ($union.IsEmpty) { $union = $geometry.Bounds } else { $union.Union($geometry.Bounds) }
+        }
+    }
+    if ($union.IsEmpty -or $union.Width -le 0 -or $union.Height -le 0) { return $null }
+
+    $canvas = New-Object System.Windows.Controls.Canvas
+    $canvas.Width = $union.Width
+    $canvas.Height = $union.Height
+    $canvas.ClipToBounds = $true
+    $index = 0
+    foreach ($shape in @($Shapes)) {
+        $geometry = $geometries[$index]
+        $index++
+        if (-not $geometry) { continue }
+        try {
+            $sub = New-Object System.Windows.Shapes.Path
+            $sub.Data = $geometry
+            $sub.Stretch = [System.Windows.Media.Stretch]::None
+            $sub.RenderTransform = New-Object System.Windows.Media.TranslateTransform(-$union.X, -$union.Y)
+            if ($shape.ContainsKey('Fill') -and $shape.Fill) {
+                $sub.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString([string]$shape.Fill)
+            }
+            else { $sub.Fill = [System.Windows.Media.Brushes]::Transparent }
+            if ($shape.ContainsKey('Stroke') -and $shape.Stroke) {
+                $sub.Stroke = (New-Object System.Windows.Media.BrushConverter).ConvertFromString([string]$shape.Stroke)
+                $sub.StrokeThickness = [double]$shape.StrokeThickness
+                $sub.StrokeStartLineCap = [System.Windows.Media.PenLineCap]::Round
+                $sub.StrokeEndLineCap = [System.Windows.Media.PenLineCap]::Round
+            }
+            [void]$canvas.Children.Add($sub)
+        }
+        catch { }
+    }
+    if ($canvas.Children.Count -eq 0) { return $null }
+
+    $view = New-Object System.Windows.Controls.Viewbox
+    $view.Width = $Size
+    $view.Height = $Size
+    $view.Stretch = [System.Windows.Media.Stretch]::Uniform
+    $view.ClipToBounds = $true
+    $view.Child = $canvas
+    $view.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
+    $view.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    return $view
+}
+
 function New-FmkLogoBox {
     <#
         The square mark at the top of a tile.
 
-        Four cases, in order: a vendored brand mark drawn as vector path data;
-        a vendored raster icon (base64 PNG from the publisher's own repo) drawn
-        as an Image with aspect preserved; a shape set (one Path per element,
-        for marks that are not a single flat shape); and a monogram where no
-        trustworthy mark exists. A module with no entry in $FmkLogos at all
-        falls back to the label's initials, so a new registry entry -- or a
-        missing asset file -- never breaks the grid.
+        Four cases, in order: a brand mark drawn as vector path data; a shape
+        set (one Path per element, for marks that are not a single flat shape);
+        a cached download of the publisher's own raster icon; and a monogram
+        where nothing is available yet. No mark stores image bytes in this
+        repository. A module with no entry at all falls back to the label's
+        initials, so a new registry entry never breaks the grid.
     #>
     param(
         [Parameter(Mandatory)][string]$Key,
@@ -259,62 +330,24 @@ function New-FmkLogoBox {
     $logoKey = [string]$Meta.Logo
     if ($logoKey -and $FmkLogos.ContainsKey($logoKey)) { $entry = $FmkLogos[$logoKey] }
 
-    if ($entry -and $entry.ContainsKey('Png')) {
-        # Raster icons are vendored base64 at build time, so the tile draws
-        # with no network access and no image files, exactly like the marks.
-        try {
-            $bytes = [Convert]::FromBase64String([string]$entry.Png)
-            $stream = New-Object System.IO.MemoryStream($bytes, $false)
-            try {
-                $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
-                $bmp.BeginInit()
-                $bmp.StreamSource = $stream
-                $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
-                $bmp.EndInit()
-            }
-            finally {
-                $stream.Close()
-            }
-            $img = New-Object System.Windows.Controls.Image
-            $img.Source = $bmp
-            # Uniform keeps the aspect and the transparency; a wide banner
-            # (SpotX) letterboxes instead of stretching.
-            $img.Stretch = [System.Windows.Media.Stretch]::Uniform
-            $img.Width = $FmkLogoSize
-            $img.Height = $FmkLogoSize
-            $img.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
-            $img.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-            [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($img, [System.Windows.Media.BitmapScalingMode]::HighQuality)
-
-            $box.Child = $img
+    if ($entry -and $entry.ContainsKey('Shapes')) {
+        $view = New-FmkLogoShapes -Shapes $entry.Shapes -Size $FmkLogoSize
+        if ($view) {
+            $box.Child = $view
             return $box
-        }
-        catch {
-            Write-Log "Logo for '$Key' is corrupt ($($_.Exception.Message)); using initials." "Warn"
         }
     }
 
-    if ($entry -and $entry.ContainsKey('Shapes')) {
-        $layer = New-Object System.Windows.Controls.Grid
-        foreach ($shape in @($entry.Shapes)) {
-            $sub = New-FmkLogoPath -Data ([string]$shape.Data) -Sync $Sync
-            if (-not $sub) { continue }
-            if ($shape.ContainsKey('Fill') -and $shape.Fill) {
-                $sub.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString([string]$shape.Fill)
-            }
-            else {
-                $sub.Fill = [System.Windows.Media.Brushes]::Transparent
-            }
-            if ($shape.ContainsKey('Stroke') -and $shape.Stroke) {
-                $sub.Stroke = (New-Object System.Windows.Media.BrushConverter).ConvertFromString([string]$shape.Stroke)
-                $sub.StrokeThickness = [double]$shape.StrokeThickness
-            }
-            [void]$layer.Children.Add($sub)
-        }
-        if ($layer.Children.Count -gt 0) {
-            $box.Child = $layer
+    # A mark whose authentic form is raster art: draw the cached copy now, or
+    # keep the monogram and let the prefetch pass repaint this tile when the
+    # download lands. The UI never waits for the network.
+    if ($logoKey -and $FmkRemoteLogos.ContainsKey($logoKey)) {
+        $cached = Get-FmkCachedLogo -Id $logoKey
+        if ($cached) {
+            $box.Child = (New-FmkLogoImage -Bitmap $cached -Size $FmkLogoSize)
             return $box
         }
+        Register-FmkLogoSlot -Id $logoKey -Target $box -Size $FmkLogoSize
     }
 
     if ($entry -and $entry.ContainsKey('Data')) {
@@ -354,6 +387,110 @@ function New-FmkLogoBox {
 
     $box.Child = $text
     return $box
+}
+
+function Get-FmkMetaDetail {
+    <#
+        Optional live second line under a card's description, produced by the
+        registry's DetailProvider (currently the cache card's size). Absent for
+        every other module, and a provider that throws is simply skipped: a
+        detail line must never stop a card from being built.
+    #>
+    param($Meta)
+
+    if (-not $Meta) { return '' }
+    $provider = $null
+    try {
+        if ($Meta.Contains('DetailProvider')) { $provider = $Meta['DetailProvider'] }
+    }
+    catch { $provider = $null }
+    if (-not $provider) { return '' }
+    try {
+        $value = & $provider
+        if ($null -eq $value) { return '' }
+        return [string]$value
+    }
+    catch {
+        return ''
+    }
+}
+
+function Update-FmkWingetChoices {
+    <#
+        Rebuilds the WinGet dropdown from what the last discovery actually
+        found, so upgrading a single package is a real choice instead of a
+        guessed name. Runs on the UI thread (called right after a task ends).
+        The current mode stays selected; "Upgrade selected package" is only
+        useful once the per-package entries exist.
+    #>
+    param($Sync = $null)
+
+    if (-not $Sync) { $Sync = $global:sync }
+    if (-not $Sync) { return }
+
+    $combo = $null
+    try { if ($Sync.ContainsKey('Combo_WingetUpgrade')) { $combo = $Sync['Combo_WingetUpgrade'] } } catch { $combo = $null }
+    if (-not $combo) { return }
+
+    $updates = @()
+    try { if ($Sync.ContainsKey('WingetUpdates')) { $updates = @($Sync['WingetUpdates']) } } catch { $updates = @() }
+    if ($updates.Count -eq 0) { return }
+
+    $currentMode = ''
+    try { $currentMode = [string]$Sync['Selection_WingetUpgrade'] } catch { $currentMode = '' }
+
+    $items = New-Object System.Collections.ArrayList
+    [void]$items.Add([pscustomobject]@{ Name = 'List available updates'; Url = 'List' })
+    [void]$items.Add([pscustomobject]@{ Name = 'Upgrade all available'; Url = 'All' })
+    foreach ($u in $updates) {
+        $label = if ($u.Available) { "$($u.Name) -> $($u.Available)" } else { [string]$u.Name }
+        if ($label.Length -gt 48) { $label = $label.Substring(0, 45) + '...' }
+        [void]$items.Add([pscustomobject]@{ Name = "Upgrade: $label"; Url = [string]$u.Id })
+    }
+
+    $combo.Items.Clear()
+    foreach ($item in $items) { [void]$combo.Items.Add($item) }
+
+    $index = 0
+    if ($currentMode) {
+        for ($i = 0; $i -lt $combo.Items.Count; $i++) {
+            if ([string]$combo.Items[$i].Url -eq $currentMode) { $index = $i; break }
+        }
+    }
+    $combo.SelectedIndex = $index
+}
+
+function Update-FmkCardDetails {
+    <#
+        Refreshes every DetailProvider line on a page without rebuilding it, so
+        the cache size is current when About is opened and immediately after a
+        cleanup, with no polling timer and no reflow of the card list.
+    #>
+    param([Parameter(Mandatory)][string]$Category, $Sync = $null)
+
+    if (-not $Sync) { $Sync = $global:sync }
+    if (-not $Sync -or -not $Sync.CardSections) { return }
+    $sections = $Sync.CardSections[$Category]
+    if (-not $sections) { return }
+
+    foreach ($section in $sections) {
+        foreach ($card in $section.Body.Children) {
+            try {
+                if (-not $card.Resources.Contains('FmkDetailText')) { continue }
+                $textBlock = $card.Resources['FmkDetailText']
+                $meta = $ModuleMeta[$card.Uid]
+                $detail = Get-FmkMetaDetail -Meta $meta
+                $textBlock.Text = $detail
+                $textBlock.Visibility = if ($detail) {
+                    [System.Windows.Visibility]::Visible
+                }
+                else {
+                    [System.Windows.Visibility]::Collapsed
+                }
+            }
+            catch { }
+        }
+    }
 }
 
 function New-FmkRiskBadge {
@@ -492,6 +629,19 @@ function New-FmkCard {
     if ($resources.Contains('FmkFgMuted')) { $desc.Foreground = $resources['FmkFgMuted'] }
     [void]$left.Children.Add($desc)
 
+    # Live detail line (cache size on About). Parked in the card's own resource
+    # dictionary so Update-FmkCardDetails can rewrite it in place.
+    $detail = Get-FmkMetaDetail -Meta $meta
+    $detailBlock = New-Object System.Windows.Controls.TextBlock
+    $detailBlock.FontFamily = 'Cascadia Mono, Consolas'
+    $detailBlock.FontSize = 11
+    $detailBlock.Margin = New-Object System.Windows.Thickness(0, 5, 0, 0)
+    $detailBlock.Text = $detail
+    $detailBlock.Visibility = if ($detail) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
+    if ($resources.Contains('FmkFg')) { $detailBlock.Foreground = $resources['FmkFg'] }
+    $card.Resources.Add('FmkDetailText', $detailBlock)
+    [void]$left.Children.Add($detailBlock)
+
     [System.Windows.Controls.Grid]::SetColumn($left, 1)
     [void]$grid.Children.Add($left)
 
@@ -534,6 +684,9 @@ function New-FmkCard {
             $global:sync["Selection_$Key"] = $combo.SelectedItem.Url
         }
         [void]$right.Children.Add($combo)
+        # Parked so a run can repopulate the list it discovered (WinGet does
+        # exactly this with the packages it found upgradable).
+        try { $Sync["Combo_$Key"] = $combo } catch { }
     }
 
     [System.Windows.Controls.Grid]::SetColumn($right, 2)
@@ -643,7 +796,10 @@ function New-FmkTile {
     [void]$stack.Children.Add($name)
 
     $desc = New-Object System.Windows.Controls.TextBlock
-    $desc.Text = $meta.Description
+    # A card with a live detail (cache size) shows that instead of the prose in
+    # grid mode: the tile's two description lines are the only room available.
+    $detail = Get-FmkMetaDetail -Meta $meta
+    $desc.Text = if ($detail) { $detail } else { $meta.Description }
     $desc.FontSize = 11
     $desc.TextWrapping = [System.Windows.TextWrapping]::Wrap
     $desc.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
@@ -727,7 +883,8 @@ function New-FmkGridCard {
     [void]$grid.Children.Add($name)
 
     $desc = New-Object System.Windows.Controls.TextBlock
-    $desc.Text = $meta.Description
+    $detail = Get-FmkMetaDetail -Meta $meta
+    $desc.Text = if ($detail) { $detail } else { $meta.Description }
     $desc.FontSize = 11
     $desc.TextWrapping = [System.Windows.TextWrapping]::Wrap
     $desc.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
@@ -1119,6 +1276,8 @@ function Set-FmkPage {
 
     $Sync.ActiveCategory = $Category
     $Sync.SearchBox.Text = ''
+    # Live details (cache size) are refreshed on arrival rather than on a timer.
+    try { Update-FmkCardDetails -Category $Category -Sync $Sync } catch { }
     Apply-FmkFilter -Sync $Sync
 }
 

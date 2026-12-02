@@ -28,15 +28,60 @@ function New-FmkAboutPanel {
     $panel = New-Object System.Windows.Controls.StackPanel
     $panel.Margin = New-Object System.Windows.Thickness(2, 0, 0, 4)
 
+    # Brand lockup: the same master geometry as the window icon and the header,
+    # so About is not a second, drifting version of the logo.
+    $lockup = New-Object System.Windows.Controls.Grid
+    $lockup.Margin = New-Object System.Windows.Thickness(0, 0, 0, 8)
+    $colMark = New-Object System.Windows.Controls.ColumnDefinition
+    $colMark.Width = [System.Windows.GridLength]::Auto
+    $colText = New-Object System.Windows.Controls.ColumnDefinition
+    $colText.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+    [void]$lockup.ColumnDefinitions.Add($colMark)
+    [void]$lockup.ColumnDefinitions.Add($colText)
+
+    $badge = New-Object System.Windows.Controls.Border
+    $badge.Width = 46
+    $badge.Height = 46
+    $badge.CornerRadius = New-Object System.Windows.CornerRadius(10)
+    $badge.BorderThickness = New-Object System.Windows.Thickness(1)
+    $badge.Margin = New-Object System.Windows.Thickness(0, 0, 14, 0)
+    $badge.VerticalAlignment = [System.Windows.VerticalAlignment]::Top
+    if ($resources.Contains('FmkBg')) { $badge.Background = $resources['FmkBg'] }
+    if ($resources.Contains('FmkBorder')) { $badge.BorderBrush = $resources['FmkBorder'] }
+    $mark = New-Object System.Windows.Shapes.Path
+    try { $mark.Data = $Sync.FmkWindow.FindResource('FmkBrandGeometry') } catch { }
+    $mark.Stretch = [System.Windows.Media.Stretch]::Uniform
+    $mark.Width = 26
+    $mark.Height = 26
+    if ($resources.Contains('FmkBrand')) { $mark.Fill = $resources['FmkBrand'] }
+    $mark.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
+    $mark.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    $badge.Child = $mark
+    [System.Windows.Controls.Grid]::SetColumn($badge, 0)
+    [void]$lockup.Children.Add($badge)
+
+    $titleStack = New-Object System.Windows.Controls.StackPanel
     $title = New-Object System.Windows.Controls.TextBlock
-    $title.Text = 'About Free Mix Kit'
-    $title.FontSize = 14
-    $title.FontWeight = [System.Windows.FontWeights]::Bold
-    $title.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
-    [void]$panel.Children.Add($title)
+    $title.Text = 'FreeMixKit'
+    $title.FontFamily = 'Bahnschrift, Segoe UI Semibold, Segoe UI'
+    $title.FontSize = 19
+    $title.FontWeight = [System.Windows.FontWeights]::SemiBold
+    [void]$titleStack.Children.Add($title)
+
+    $tagline = New-Object System.Windows.Controls.TextBlock
+    $versionText = ''
+    try { $versionText = [string]$Sync.VersionBadge.Text } catch { $versionText = '' }
+    $tagline.Text = if ($versionText) { "$versionText - install, repair, clean and maintain Windows from one window." } else { 'Install, repair, clean and maintain Windows from one window.' }
+    $tagline.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $tagline.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+    if ($muted) { $tagline.Foreground = $muted }
+    [void]$titleStack.Children.Add($tagline)
+    [System.Windows.Controls.Grid]::SetColumn($titleStack, 1)
+    [void]$lockup.Children.Add($titleStack)
+    [void]$panel.Children.Add($lockup)
 
     $blurb = New-Object System.Windows.Controls.TextBlock
-    $blurb.Text = 'Free Mix Kit is a PowerShell-based Windows utility that helps you discover and install supported software, run available system utilities, and access useful Windows maintenance and configuration tools from one interface.'
+    $blurb.Text = 'A PowerShell-based Windows utility: discover and install supported software, run maintenance tools, and keep the machine in shape. Everything runs locally; nothing is uploaded.'
     $blurb.TextWrapping = [System.Windows.TextWrapping]::Wrap
     $blurb.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
     if ($muted) { $blurb.Foreground = $muted }
@@ -49,11 +94,10 @@ function New-FmkAboutPanel {
     [void]$panel.Children.Add($featHead)
 
     $features = @(
-        'Software catalog: search, filter, select several applications, and install them in order with Install Selected.',
-        'System cleanup and repair: junk cleanup, SFC/DISM repair, malware scans, and system reports.',
-        'Utilities and fixes, including Windows tweak launchers.',
-        'Activation helpers with risk ratings and explicit confirmations.',
-        'Risk badges with per-item explanations, live search, and a streaming output log.'
+        'Software catalog: search, filter, multi-select and install in order.',
+        'System cleanup, SFC/DISM repair, malware scans and system reports.',
+        'Utilities, fixes and third-party Windows tweak launchers.',
+        'Risk badges with per-item explanations and a streaming output log.'
     )
     foreach ($f in $features) {
         $item = New-Object System.Windows.Controls.TextBlock

@@ -1502,6 +1502,48 @@ function Format-FmkSysTextReport {
     return ($lines -join "`r`n")
 }
 
+function Test-FmkSysReportFile {
+    <#
+        Reads the report back and says what is actually in it. A report whose
+        writer returned without error is not evidence of a usable file: the
+        path can be unwritable, the text empty, or sections missing. Callers use
+        this instead of assuming success.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [int]$MinimumSections = 3,
+        [int]$MinimumBytes = 400
+    )
+
+    $result = [pscustomobject]@{
+        Path     = $Path
+        Exists   = $false
+        Readable = $false
+        Bytes    = [long]0
+        Sections = 0
+        Complete = $false
+        Detail   = ''
+    }
+
+    if (-not (Test-Path -LiteralPath $Path)) { $result.Detail = 'file was not created'; return $result }
+    $result.Exists = $true
+
+    try { $result.Bytes = [long](Get-Item -LiteralPath $Path -ErrorAction Stop).Length }
+    catch { $result.Detail = $_.Exception.Message }
+
+    try {
+        $content = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+        $result.Readable = $true
+        $result.Sections = [regex]::Matches([string]$content, '(?m)^==== .+ ====\s*$').Count
+    }
+    catch { $result.Detail = $_.Exception.Message }
+
+    $result.Complete = $result.Exists -and $result.Readable -and
+        ($result.Bytes -ge $MinimumBytes) -and
+        ($result.Sections -ge $MinimumSections)
+    return $result
+}
+
 function Write-FmkSysReportFile {
     <#
         Writes report text to a .txt file as UTF-8 WITH BOM. The BOM is the

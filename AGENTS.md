@@ -16,7 +16,7 @@ Single-file WPF toolbox (Windows PowerShell 5.1 / pwsh). `src/` is the source of
 - every `Category=` in `registry.ps1` has a matching `x:Name="page_<Category>"` in `src/xaml/ui.xaml`;
 - every `%%Token%%` in the XAML has a matching key in `src/theme/theme.ps1`;
 - `ui.xaml` is well-formed XML. It is parsed as XML long before WPF sees it, and the failure mode is otherwise nasty: an illegal construct (a `--` inside a comment, a bare `&`) builds a working `w.ps1` that throws from `XamlReader.Parse` at startup, after the console has been hidden. So never write a `--` dash inside an XAML comment;
-- every entry in `src/assets/logos.ps1` is either a brand mark (`Color` + `Data`) or a monogram (`Mono`), and every `Logo = "X"` in `registry.ps1` names an entry that exists;
+- every entry in `src/assets/logos.ps1` is a brand mark (`Color` + `Data`), a shape set (`Shapes`), or a monogram (`Mono`), and every `Logo = "X"` in `registry.ps1` names an entry that exists. No entry may store image bytes: a `Png =` value fails the build, because marks are geometry and the UI must never decode or download one;
 - every `Register-Module "K" … $Modules["M"]` points at a `$Modules["M"] =` definition that exists, and no key is registered twice. A registration pointing at a missing module is the nastiest failure of the lot: the card renders, clicks, and only then reports "Unknown action". Modules defined but never registered are reported as a note, not a failure.
 
 Output is CRLF, UTF-8 without BOM. `.\Compile.ps1 -Verify` is the fast gate; `.\Compile.ps1 -Tests` also runs

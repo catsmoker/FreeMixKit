@@ -180,6 +180,13 @@ Assert-Test (Test-Match 'VLC Media Player' 'Plays almost any media format.' '') 
 $assetText = Read-FileText (Join-Path $Src 'assets\logos.ps1')
 $logoKeys = @([regex]::Matches($assetText, "(?m)^\s*'([A-Za-z0-9_]+)'\s*=\s*@\{") |
     ForEach-Object { $_.Groups[1].Value })
+# Marks fetched from the publisher's own URL live in remote.ps1; a Logo may
+# name either kind.
+$remotePath = Join-Path $Src ('assets' + [System.IO.Path]::DirectorySeparatorChar + 'remote.ps1')
+if (Test-Path -LiteralPath $remotePath) {
+    $logoKeys += @([regex]::Matches((Read-FileText $remotePath), "(?m)^\s*'([A-Za-z0-9_]+)'\s*=\s*@\{") |
+        ForEach-Object { $_.Groups[1].Value })
+}
 $referenced = @([regex]::Matches($registry, '(?m)^\s*Logo\s*=\s*"([^"]+)"') |
     ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
 $missing = @($referenced | Where-Object { $logoKeys -notcontains $_ })
@@ -491,8 +498,9 @@ if ($runtimeAvailable) {
             Assert-Test ((-not $tsync.SideBar.IsEnabled) -and (-not $tsync.MainContent.IsEnabled)) 'sidebar and pages locked'
             $tsync.PendingProgressMode = 'Indeterminate'
             Set-FmkBusyNow
-            Assert-Test ($tsync.ProgressBar.IsIndeterminate -and ($tsync.ProgressPercent.Text -eq '')) 'indeterminate shows no number'
-            Assert-Test ($tsync.BusyOverlayText.Text -match 'waiting for installer progress information') 'indeterminate names the missing evidence'
+            Assert-Test (($tsync.ProgressBar.Visibility -eq $vis::Collapsed) -and ($tsync.ProgressPercent.Text -eq '')) 'indeterminate shows no number'
+            Assert-Test ($tsync.OutputActivity.Visibility -eq $vis::Visible) 'indeterminate shows the activity indicator instead of a bar'
+            Assert-Test ($tsync.BusyOverlayText.Text -match 'waiting for progress information from the tool') 'indeterminate names the missing evidence'
             Assert-Test ($tsync.TaskCancelButton.Visibility -eq $vis::Visible) 'cancel offered for a single task'
             $tsync.QueueRunning = $true
             Set-FmkBusyNow
@@ -691,16 +699,18 @@ if ($runtimeAvailable) {
             Write-Error 'stream-err-marker'
         }
         $c0 = Get-SessionLineCount
-        # Terminating errors propagate out of Invoke-ModuleAction by design;
-        # the runspace and single-task callers convert them into Failed
-        # results. The lines already streamed must survive regardless.
+        # Invoke-ModuleAction converts a terminating module error into one
+        # Failed result, so every caller gets the same shape and the UI never
+        # shows a raw PowerShell exception. The lines already streamed survive.
         $ethrew = $false
-        $emsg = ''
-        try { [void](Invoke-ModuleAction -ActionKey '__TestErr__') }
-        catch { $ethrew = $true; $emsg = $_.Exception.Message }
+        $eres = $null
+        try { $eres = Invoke-ModuleAction -ActionKey '__TestErr__' }
+        catch { $ethrew = $true }
         $t3e = @(Read-NewSessionLines $c0) -join "`n"
-        Assert-Test $ethrew 'terminating error propagates to the caller'
-        Assert-Test ($emsg -match 'stream-err-marker') 'error text carried, not swallowed'
+        Assert-Test (-not $ethrew) 'terminating error becomes a result, not an escaped exception'
+        Assert-Test ($eres -and $eres.Status -eq 'Failed') 'failed status reported'
+        Assert-Test ($eres.Message -match 'stream-err-marker') 'error text carried, not swallowed'
+        Assert-Test ($eres.Message -notmatch 'EndInvoke') 'message is the cause, not the wrapper'
         Assert-Test ($t3e -match 'before-err-line') 'output before the error is kept'
         $Modules.Remove('__TestStreams__')
         $Modules.Remove('__TestErr__')
