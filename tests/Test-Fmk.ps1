@@ -604,6 +604,13 @@ if ($runtimeAvailable) {
         $child.Dispose()
         $waitExit = Invoke-FmkWaitForProcess -FilePath 'cmd.exe' -ArgumentList @('/c', 'exit 0')
         Assert-Test ($waitExit -eq 0) 'wait helper preserves normal process completion'
+        # Callers that launch a bare .exe pass no -ArgumentList at all; Start-Process
+        # rejects an empty collection, so the helper must omit the parameter. whoami
+        # is a console app that takes no arguments and exits 0 on its own (no
+        # -NoNewWindow: that path leaves the pass-thru ExitCode null in Windows
+        # PowerShell, which is a separate quirk the helper does not paper over).
+        $bareExit = Invoke-FmkWaitForProcess -FilePath "$env:SystemRoot\System32\whoami.exe"
+        Assert-Test ($bareExit -eq 0) 'wait helper launches a process with no arguments'
 
         $cancelSync = [hashtable]::Synchronized(@{
             CancelRequested = $true

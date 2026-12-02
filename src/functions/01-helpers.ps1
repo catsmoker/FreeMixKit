@@ -174,8 +174,12 @@ function Invoke-FmkWaitForProcess {
 
     $startParams = @{
         FilePath = $FilePath
-        ArgumentList = $ArgumentList
         PassThru = $true
+    }
+    # Start-Process rejects an empty -ArgumentList, so leave the key out entirely
+    # when the caller passes none. Most callers launch a bare .exe.
+    if ($ArgumentList -and $ArgumentList.Count -gt 0) {
+        $startParams.ArgumentList = $ArgumentList
     }
     if ($NoNewWindow) { $startParams.NoNewWindow = $true }
     $proc = Start-Process @startParams

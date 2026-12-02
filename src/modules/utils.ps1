@@ -31,6 +31,35 @@ $Modules["WinUtil"] = {
     }
 }
 
+$Modules["OptimizerDuck"] = {
+    # optimizerDuck ships as one portable .exe per architecture and no installer,
+    # so resolve the matching asset from the latest GitHub release instead of
+    # pinning a URL (and a version) that would go stale.
+    $architecture = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
+    $exePath = Join-Path $DataDownloads "optimizerDuck-Windows-$architecture.exe"
+
+    try {
+        $release = Invoke-RestMethod "https://api.github.com/repos/itsfatduck/optimizerDuck/releases/latest"
+        $asset = $release.assets |
+            Where-Object { $_.name -match "^optimizerDuck-Windows-$architecture-.*\.exe$" } |
+            Select-Object -First 1
+
+        if (-not $asset) {
+            throw "No $architecture download found in optimizerDuck $($release.tag_name)."
+        }
+
+        Write-Log "Downloading optimizerDuck $($release.tag_name) ($architecture)..." "Info"
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $exePath
+
+        Write-Log "Launching optimizerDuck..." "Info"
+        Invoke-FmkWaitForProcess -FilePath $exePath | Out-Null
+    }
+    catch {
+        Write-Log "optimizerDuck launch failed: $($_.Exception.Message)" "Error"
+        throw
+    }
+}
+
 $Modules["FixResolution"] = {
     $cruThreadUrl = "https://www.monitortests.com/forum/Thread-Custom-Resolution-Utility-CRU"
     $fallbackCruZipUrl = "https://www.monitortests.com/download/cru/cru-1.5.3.zip"

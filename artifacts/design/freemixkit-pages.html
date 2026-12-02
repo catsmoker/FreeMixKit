@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FreeMixKit — current UI</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px clamp(16px, 4vw, 56px) 72px;
+    background: #191c20; color: #f7f7f7;
+    font: 15px/1.6 "Segoe UI", system-ui, sans-serif;
+  }
+  header, section { max-width: 1040px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .sub { color: #a9b1b9; margin: 0; }
+  .stats {
+    display: flex; flex-wrap: wrap; gap: 10px;
+    margin: 22px 0 0; padding: 0; list-style: none;
+  }
+  .stats li {
+    background: #2e343a; border: 1px solid #3b454d; border-radius: 6px;
+    padding: 10px 14px; min-width: 172px;
+  }
+  .stats b { display: block; font-size: 19px; }
+  .stats span { color: #a9b1b9; font-size: 12px; }
+  section { margin-top: 34px; }
+  h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em;
+    color: #7cc3dc; margin: 0 0 4px;
+  }
+  .note { color: #a9b1b9; font-size: 13px; margin: 0 0 12px; }
+  img {
+    width: 100%; height: auto; display: block; border-radius: 6px;
+    border: 1px solid #3b454d; background: #232629;
+  }
+  footer { max-width: 1040px; margin: 40px auto 0; color: #6f7780; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FreeMixKit — what the current build looks like</h1>
+  <p class="sub">Rendered from the real window definition and the real card builders, so this is the built UI, not a mockup.</p>
+  <ul class="stats">
+    <li><b>1452 px</b><span>Software content height</span></li>
+    <li><b>&minus;23%</b><span>vs 1893 px before this pass</span></li>
+    <li><b>6 columns</b><span>was 5 at this window width</span></li>
+    <li><b>2.7 screens</b><span>to scroll, was 3.6</span></li>
+  </ul>
+</header>
+
+<section>
+  <h2>Software — one flat grid, 6 columns</h2>
+  <p class="note">Group headings now only appear when a chip is selected; the match count rides in the chips row. Tile names are white after the foreground fix.</p>
+  <img alt="Software page" src="software.jpg">
+</section>
+
+<section>
+  <h2>Activation — GenP source picker</h2>
+  <p class="note">GenP offers Original / TheMythologist / codefloe and resolves the latest release of whichever you pick. Monkrus keeps its app picker.</p>
+  <img alt="Activation page" src="activation.jpg">
+</section>
+
+<section>
+  <h2>System — list page and palette</h2>
+  <p class="note">Cards sit a shade above the page with a visible border, headings are the desaturated teal, and the risk pills are calmer than the old neon fills.</p>
+  <img alt="System page" src="system.jpg">
+</section>
+
+<footer>FreeMixKit v7 · generated locally from <code>w.ps1</code> · dark theme</footer>
+</body>
+</html>

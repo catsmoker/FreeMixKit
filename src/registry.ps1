@@ -597,6 +597,21 @@ Register-Module "WinUtil" "WinUtil" "Launches Chris Titus Tech's Windows Utility
     RiskReviewed    = "2026-10-16"
 }
 
+Register-Module "OptimizerDuck" "optimizerDuck" "Launches itsfatduck's optimizerDuck Windows optimizer." $Modules["OptimizerDuck"] "Low" @{
+    RequiresNetwork = $true
+    Category        = "Utilities"
+    Group           = "Windows Tweaks"
+    ActionLabel     = "Launch"
+    RiskReason      = "Established open utility; individual tweaks vary, review inside optimizerDuck."
+    RiskTechnical   = "Low overall for launching; applied tweaks change services, registry, and scheduled tasks, with built-in revert."
+    RiskSource      = "Medium-high: itsfatduck/optimizerDuck public GPL-3.0 project; release .exe fetched at run time."
+    RiskPrivacy     = "Low: no telemetry; settings and backups stay in %LOCALAPPDATA%\optimizerDuck."
+    RiskLicense     = "None for the launcher itself."
+    RiskPrivileges  = "Requires admin; optimizations edit registry keys and service startup types."
+    RiskEvidence    = "https://github.com/itsfatduck/optimizerDuck"
+    RiskReviewed    = "2026-12-02"
+}
+
 Register-Module "Winhance" "Winhance" "Launches the Winhance bootstrap script from get.winhance.net." $Modules["Winhance"] "Low" @{
     RequiresNetwork = $true
     Category        = "Utilities"
