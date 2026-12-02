@@ -17,16 +17,30 @@
 # module bodies in src/modules/ and the linked publishers. No audit is claimed.
 
 # --- System -------------------------------------------------------------------
-Register-Module "CleanSystem" "Clean System Junk" "Removes temp files, prefetch, and clears DNS cache." $Modules["CleanSystem"] "None" @{
+Register-Module "CleanSystem" "System Cleanup" "Scans and removes safe disposable files, then reports what was reclaimed." $Modules["CleanSystem"] "None" @{
     Category    = "System"
     Group       = "Cleanup & Repair"
     ActionLabel = "Run"
+    Logo        = "Tool_Cleanup"
+    DropdownItems = @(
+        @{ Name = "Standard cleanup (recommended)"; Url = "Standard" }
+        @{ Name = "Standard + Prefetch (optional)"; Url = "WithPrefetch" }
+    )
 }
 
-Register-Module "SystemRepair" "System Repair" "Runs SFC Scannow and DISM RestoreHealth." $Modules["SystemRepair"] "Low" @{
+Register-Module "SystemRepair" "System Repair" "Runs DISM component-store repair and SFC integrity scan with live output." $Modules["SystemRepair"] "Low" @{
     Category       = "System"
     Group          = "Cleanup & Repair"
     ActionLabel    = "Run"
+    Logo           = "Tool_Repair"
+    # One card, four documented operations. The value parked on the sync
+    # hashtable is the first entry's Url, read by the module body as its mode.
+    DropdownItems  = @(
+        @{ Name = "Complete repair"; Url = "Full" }
+        @{ Name = "DISM repair"; Url = "DISM" }
+        @{ Name = "SFC scan"; Url = "SFC" }
+        @{ Name = "Quick health check"; Url = "Quick" }
+    )
     RiskReason     = "Official Microsoft repair tools; slow, admin, touches system files."
     RiskTechnical  = "Low: SFC/DISM are inbox repair tools with predictable behavior."
     RiskSource     = "High confidence: inbox Windows tools, no download."
@@ -41,6 +55,7 @@ Register-Module "MalwareScan" "Malware Scan" "Runs MRT, then downloads and runs 
     Category        = "System"
     Group           = "Cleanup & Repair"
     ActionLabel     = "Run"
+    Logo            = "Tool_Malware"
     RiskReason      = "Downloads and runs KVRT scanner with admin rights."
     RiskTechnical   = "Low: MRT is inbox; KVRT is a vendor scanner, well-understood behavior."
     RiskSource      = "Medium-high: MRT inbox; KVRT from Kaspersky dev-builds host."
@@ -55,6 +70,30 @@ Register-Module "SystemReport" "System Report" "Collects the full hardware and W
     Category    = "System"
     Group       = "Cleanup & Repair"
     ActionLabel = "Run"
+    Logo        = "Tool_Report"
+}
+
+# Winget Upgrade lives on the System page as software maintenance. It was on
+# Utilities under the old "Windows Tweaks" group; keeping both would have been
+# two cards for one action.
+Register-Module "WingetUpgrade" "WinGet Upgrade" "Lists available WinGet updates and installs the ones you select." $Modules["WingetUpgrade"] "Low" @{
+    RequiresNetwork = $true
+    Category        = "System"
+    Group           = "Software Updates"
+    ActionLabel     = "Run"
+    Logo            = "Tool_Windows"
+    DropdownItems   = @(
+        @{ Name = "List available updates"; Url = "List" }
+        @{ Name = "Upgrade all available"; Url = "All" }
+    )
+    Verify          = { [bool](Get-Command winget -ErrorAction SilentlyContinue) }
+    RiskReason      = "Applies available package updates; one bad update can break a workflow."
+    RiskTechnical   = "Low-medium: official WinGet upgrade path; broad blast radius."
+    RiskSource      = "High confidence: WinGet itself."
+    RiskPrivacy     = "None identified."
+    RiskLicense     = "None."
+    RiskPrivileges  = "Requires admin for machine-scope packages."
+    RiskReviewed    = "2026-10-16"
 }
 
 # --- Activation ---------------------------------------------------------------
@@ -65,6 +104,7 @@ Register-Module "MAS" "Activate Windows & Office" "Runs MAS (Microsoft Activatio
     Category       = "Activation"
     Group          = "Microsoft"
     ActionLabel    = "Run"
+    Logo           = "Tool_Windows"
     ConfirmMessage = "MAS activates Windows/Office outside Microsoft licensing.`nThis may violate license terms or local law, modifies licensing state, requires admin, and runs remote code from get.activated.win.`nContinue only where legal and at your own risk."
     RiskReason     = "Bypasses Microsoft licensing; runs remote activation code as admin."
     RiskTechnical  = "High: modifies licensing/activation state; remote script execution."
@@ -80,6 +120,7 @@ Register-Module "IAS" "Activate IDM" "Activates Internet Download Manager (IDM).
     Category       = "Activation"
     Group          = "Other"
     ActionLabel    = "Run"
+    Logo           = "App_IAS"
     ConfirmMessage = "IAS activates IDM outside its license terms.`nThis may violate the IDM license or local law and runs remote code. Continue only where legal and at your own risk."
     RiskReason     = "Bypasses IDM licensing; runs remote activation code."
     RiskTechnical  = "High: modifies licensed app state; remote script execution."
@@ -100,6 +141,7 @@ Register-Module "AdobeCC" "Adobe Creative Cloud" "Installs Adobe Creative Cloud 
     Category        = "Activation"
     Group           = "Adobe"
     ActionLabel     = "Install"
+    Logo            = "App_AdobeCC"
     RiskReason      = "Official Adobe installer via Winget; large download."
     RiskTechnical   = "Low: official vendor installer."
     RiskSource      = "High confidence: Adobe official package via Winget."
@@ -115,6 +157,7 @@ Register-Module "GenP" "GenP (Adobe Patcher)" "Pick a source in the card's dropd
     Category        = "Activation"
     Group           = "Adobe"
     ActionLabel     = "Run"
+    Logo            = "GenP"
     ConfirmMessage  = "GenP patches Adobe apps outside Adobe licensing.`nThis may violate Adobe terms or local law. Builds come from community mirrors and release feeds (unverified executables) and patching requires admin. Continue only where legal and at your own risk."
     # Drives the inline dropdown on the card (New-FmkCard). The selected
     # entry's Url is parked on $sync as "Selection_GenP" and read back by the
@@ -535,11 +578,12 @@ Register-Module "App_QBittorrent" "qBittorrent" "Open-source torrent client." $M
 }
 
 # --- Utilities ----------------------------------------------------------------
-Register-Module "FixResolution" "Fix Resolution" "Uses CRU to restart graphics driver and fix resolution." $Modules["FixResolution"] "Medium" @{
+Register-Module "FixResolution" "Fix Resolution" "Uses CRU to restart the graphics driver and restore a working resolution." $Modules["FixResolution"] "Medium" @{
     RequiresNetwork = $true
     Category        = "Utilities"
     Group           = "Fixes"
     ActionLabel     = "Run"
+    Logo            = "Tool_Resolution"
     RiskReason      = "Restarts graphics driver and applies custom resolution data."
     RiskTechnical   = "Medium: driver restart plus EDID override; display may go blank until revert."
     RiskSource      = "Medium-high: ToastyX CRU via monitortests host; long-standing utility."
@@ -554,6 +598,7 @@ Register-Module "MSGameBarFix" "ms-gamebar-fix" "Downloads and runs the Game Bar
     Category        = "Utilities"
     Group           = "Fixes"
     ActionLabel     = "Run"
+    Logo            = "Tool_GameBar"
     RiskReason      = "Small-repo script that changes Game Bar behavior."
     RiskTechnical   = "Medium: registry/service-level Game Bar fix; limited verification."
     RiskSource      = "Medium: small ajw0/ms-gamebar-fix repo fetched at run time; review before use."
@@ -564,29 +609,14 @@ Register-Module "MSGameBarFix" "ms-gamebar-fix" "Downloads and runs the Game Bar
     RiskReviewed    = "2026-10-16"
 }
 
-# Moved from Software, together with WinUtil. Winget Upgrade is in the same
-# "Windows Tweaks" group and is system maintenance rather than an application, so
-# leaving it behind would have split the group and contradicted the split above.
-Register-Module "WingetUpgrade" "Winget Upgrade" "Upgrades all installed software via Winget." $Modules["WingetUpgrade"] "Low" @{
-    RequiresNetwork = $true
-    Category        = "Utilities"
-    Group           = "Windows Tweaks"
-    ActionLabel     = "Run"
-    Verify          = { [bool](Get-Command winget -ErrorAction SilentlyContinue) }
-    RiskReason      = "Upgrades everything at once; one bad update can break a workflow."
-    RiskTechnical   = "Low-medium: official Winget upgrade path; broad blast radius."
-    RiskSource      = "High confidence: Winget itself."
-    RiskPrivacy     = "None identified."
-    RiskLicense     = "None."
-    RiskPrivileges  = "Requires admin."
-    RiskReviewed    = "2026-10-16"
-}
-
+# Moved from Utilities: WinGet upgrade is system maintenance, not a
+# third-party utility, so it now sits under System > Software Updates.
 Register-Module "WinUtil" "WinUtil" "Launches Chris Titus Tech's Windows Utility." $Modules["WinUtil"] "Low" @{
     RequiresNetwork = $true
     Category        = "Utilities"
-    Group           = "Windows Tweaks"
+    Group           = "Third-Party Utilities"
     ActionLabel     = "Launch"
+    Logo            = "App_WinUtil"
     RiskReason      = "Established open utility; individual tweaks vary, review inside WinUtil."
     RiskTechnical   = "Low overall for launching; operations inside can make substantial Windows changes."
     RiskSource      = "High confidence: ChrisTitusTech/winutil public project; script fetched at run time."
@@ -600,8 +630,9 @@ Register-Module "WinUtil" "WinUtil" "Launches Chris Titus Tech's Windows Utility
 Register-Module "OptimizerDuck" "optimizerDuck" "Launches itsfatduck's optimizerDuck Windows optimizer." $Modules["OptimizerDuck"] "Low" @{
     RequiresNetwork = $true
     Category        = "Utilities"
-    Group           = "Windows Tweaks"
+    Group           = "Third-Party Utilities"
     ActionLabel     = "Launch"
+    Logo            = "App_OptimizerDuck"
     RiskReason      = "Established open utility; individual tweaks vary, review inside optimizerDuck."
     RiskTechnical   = "Low overall for launching; applied tweaks change services, registry, and scheduled tasks, with built-in revert."
     RiskSource      = "Medium-high: itsfatduck/optimizerDuck public GPL-3.0 project; release .exe fetched at run time."
@@ -615,8 +646,9 @@ Register-Module "OptimizerDuck" "optimizerDuck" "Launches itsfatduck's optimizer
 Register-Module "Winhance" "Winhance" "Launches the Winhance bootstrap script from get.winhance.net." $Modules["Winhance"] "Low" @{
     RequiresNetwork = $true
     Category        = "Utilities"
-    Group           = "Windows Tweaks"
+    Group           = "Third-Party Utilities"
     ActionLabel     = "Launch"
+    Logo            = "App_Winhance"
     RiskReason      = "Established Windows utility; review options before applying."
     RiskTechnical   = "Low: launcher applies user-selected local tweaks."
     RiskSource      = "Medium-high: get.winhance.net bootstrap, fetched at run time."
@@ -635,16 +667,20 @@ Register-Module "OpenGitHub" "GitHub Repository" "Opens the FreeMixKit GitHub pa
     Category    = "About"
     Group       = "Project"
     ActionLabel = "Open"
+    Logo        = "App_GitHub"
 }
 
 Register-Module "OpenWebsite" "Website" "Opens the author's website in your browser." $Modules["OpenWebsite"] "None" @{
     Category    = "About"
     Group       = "Project"
     ActionLabel = "Open"
+    Logo        = "App_Website"
 }
+
 
 Register-Module "AddShortcut" "Add Shortcut" "Creates a shortcut for this script on the Desktop." $Modules["AddShortcut"] "None" @{
     Category    = "About"
     Group       = "Desktop"
     ActionLabel = "Create"
+    Logo        = "App_Shortcut"
 }

@@ -148,6 +148,30 @@ function Get-CardActionButton {
     return $null
 }
 
+function Get-ViewButton {
+    # The List/Grid toggle for a page, found by Uid ("Category|Mode").
+    param($Sync, [string]$Category, [string]$Mode)
+    $panel = $Sync.FmkWindow.FindName("toolbar_$Category")
+    if (-not $panel) { return $null }
+    foreach ($btn in @(Find-Buttons $panel)) {
+        if ($btn.Uid -eq "$Category|$Mode") { return $btn }
+    }
+    return $null
+}
+
+function Invoke-SoftwareSelect {
+    # Works in both layouts: Grid tiles are buttons themselves; List rows
+    # select through their own Select button.
+    param($Sync, [string]$Key)
+    $card = @(Get-SoftwareTiles -Sync $Sync) | Where-Object { $_.Uid -eq $Key } | Select-Object -First 1
+    if (-not $card) { throw "no software card for $Key" }
+    if ($card -is [System.Windows.Controls.Button]) { Invoke-Click $card; return }
+    foreach ($btn in @(Find-Buttons $card)) {
+        if ($btn.Uid -eq "$Key|select") { Invoke-Click $btn; return }
+    }
+    throw "no select button on $Key"
+}
+
 function Get-LogTail {
     param([int]$Lines = 40)
     try {
@@ -209,14 +233,49 @@ function Run-FmkButtonTests {
         }
     }
 
+    # ---- window sizing ------------------------------------------------------
+    Invoke-Step 'window: resizable with a small practical minimum' {
+        $window.Width = 760
+        $window.Height = 520
+        $window.UpdateLayout()
+        $minOk = ($window.MinWidth -le 760) -and ($window.MinHeight -le 480)
+        $resizeOk = ($window.ResizeMode -ne [System.Windows.ResizeMode]::NoResize)
+        # Cards must stay inside the viewport at the narrow size, not push the
+        # page wider than the window.
+        foreach ($b in $sync.NavPanel.Children) { if ($b.Uid -eq 'Software') { Invoke-Click $b } }
+        $window.UpdateLayout()
+        $scroller = $window.FindName('scroll_Software')
+        $cardsPanel = $window.FindName('cards_Software')
+        $fitOk = ($cardsPanel.ActualWidth -le ($scroller.ViewportWidth + 2))
+        Add-Check 'window: resizable with a small practical minimum' ($minOk -and $resizeOk -and $fitOk) (
+            "min=$($window.MinWidth)x$($window.MinHeight) resize=$($window.ResizeMode) content=$([int]$cardsPanel.ActualWidth)/viewport=$([int]$scroller.ViewportWidth)")
+        $window.Width = 1240
+        $window.Height = 680
+        $window.UpdateLayout()
+    }
+
+    # ---- software sort -----------------------------------------------------
+    Invoke-Step 'sort: alphabetical default and Z-A reorders the page' {
+        $box = $sync.SoftwareSort
+        $defaultOk = ($box.SelectedIndex -eq 0) -and ($sync.SoftwareSortKey -eq 'NameAZ')
+        $firstAz = (@(Get-SoftwareTiles -Sync $sync) | Select-Object -First 1).Uid
+        $box.SelectedIndex = 1
+        $firstZa = (@(Get-SoftwareTiles -Sync $sync) | Select-Object -First 1).Uid
+        $box.SelectedIndex = 0
+        $firstAzAgain = (@(Get-SoftwareTiles -Sync $sync) | Select-Object -First 1).Uid
+        $ok = $defaultOk -and ($firstAz -ne $firstZa) -and ($firstAz -eq $firstAzAgain)
+        Add-Check 'sort: alphabetical default and Z-A reorders the page' $ok (
+            "default=$defaultOk az=$firstAz za=$firstZa back=$firstAzAgain")
+    }
+
     # ---- search filtering ---------------------------------------------------
-    Invoke-Step 'search: filter narrows, junk clears, notice appears' {
+    Invoke-Step 'search: filter narrows, clears, notice appears' {
         foreach ($b in $sync.NavPanel.Children) { if ($b.Uid -eq 'System') { Invoke-Click $b } }
 
         $all = 0
         foreach ($section in $sync.CardSections['System']) { $all += @($section.Body.Children).Count }
 
-        $sync.SearchBox.Text = 'junk'
+        $sync.SearchBox.Text = 'clean'
         $visible = 0
         foreach ($section in $sync.CardSections['System']) {
             foreach ($card in $section.Body.Children) {
@@ -243,7 +302,7 @@ function Run-FmkButtonTests {
         }
         $ok = $okJunk -and ($noneVisible -eq 0) -and $notice -and ($restored -eq $all)
         Add-Check 'search: filter narrows, junk clears, notice appears' $ok (
-            "'junk' shows $visible of $all; no-match shows $noneVisible (notice=$notice); cleared shows $restored")
+            "'clean' shows $visible of $all; no-match shows $noneVisible (notice=$notice); cleared shows $restored")
     }
 
     # ---- Software chips -----------------------------------------------------
@@ -273,8 +332,34 @@ function Run-FmkButtonTests {
     }
 
     # ---- Software tiles: select / deselect ----------------------------------
+    Invoke-Step 'layout: List is default and Grid/List toggle rebuilds the page' {
+        $bad = @()
+        foreach ($category in $FmkCategories) {
+            $listBtn = Get-ViewButton -Sync $sync -Category $category -Mode 'List'
+            $gridBtn = Get-ViewButton -Sync $sync -Category $category -Mode 'Grid'
+            if (-not $listBtn -or -not $gridBtn) { $bad += "$category missing toggle"; continue }
+            if ($listBtn.Tag -ne 'active') { $bad += "$category List not active by default" }
+        }
+        foreach ($b in $sync.NavPanel.Children) { if ($b.Uid -eq 'System') { Invoke-Click $b } }
+        Invoke-Click (Get-ViewButton -Sync $sync -Category 'System' -Mode 'Grid')
+        $gridCards = @()
+        foreach ($section in $sync.CardSections['System']) { $gridCards += @($section.Body.Children) }
+        # Non-Software grid cards are fixed-size Borders with their own action
+        # button, so the layout is identified by the tile width, not by type.
+        $allGrid = (@($gridCards | Where-Object { $_.Width -eq 176 }).Count -eq $gridCards.Count)
+        Invoke-Click (Get-ViewButton -Sync $sync -Category 'System' -Mode 'List')
+        $listCards = @()
+        foreach ($section in $sync.CardSections['System']) { $listCards += @($section.Body.Children) }
+        $allList = (@($listCards | Where-Object { [double]::IsNaN($_.Width) }).Count -eq $listCards.Count)
+        $tagsOk = ((Get-ViewButton -Sync $sync -Category 'System' -Mode 'List').Tag -eq 'active')
+        $ok = ($bad.Count -eq 0) -and $allGrid -and $allList -and $tagsOk
+        Add-Check 'layout: List is default and Grid/List toggle rebuilds the page' $ok (
+            "pages=$($FmkCategories.Count); gridButtons=$allGrid listRows=$allList activeTag=$tagsOk; $($bad -join '; ')")
+    }
+
     Invoke-Step 'tiles: every tile toggles selection' {
         foreach ($b in $sync.NavPanel.Children) { if ($b.Uid -eq 'Software') { Invoke-Click $b } }
+        Invoke-Click (Get-ViewButton -Sync $sync -Category 'Software' -Mode 'Grid')
         $tiles = @(Get-SoftwareTiles -Sync $sync)
         $expected = @(Get-FmkModuleKeys -Category 'Software').Count
         $bad = @()
@@ -290,6 +375,19 @@ function Run-FmkButtonTests {
         }
         $ok = ($bad.Count -eq 0) -and ($tiles.Count -eq $expected) -and ($sync.SoftwareSelection.Count -eq 0)
         Add-Check 'tiles: every tile toggles selection' $ok "$($tiles.Count) tiles (expected $expected); $($bad -join '; ')"
+
+        # Back to the default list layout, and verify the row selection path
+        # (Select button + DataContext marker + retitled caption).
+        Invoke-Click (Get-ViewButton -Sync $sync -Category 'Software' -Mode 'List')
+        $rows = @(Get-SoftwareTiles -Sync $sync)
+        $row = $rows | Where-Object { $_.Uid -eq 'Dev_Git' } | Select-Object -First 1
+        Invoke-SoftwareSelect -Sync $sync -Key 'Dev_Git'
+        $btn = @(Find-Buttons $row) | Where-Object { $_.Uid -eq 'Dev_Git|select' } | Select-Object -First 1
+        $selectedOk = $sync.SoftwareSelection.Contains('Dev_Git') -and $row.DataContext -eq 'selected' -and $btn.Content -eq 'Selected'
+        Invoke-SoftwareSelect -Sync $sync -Key 'Dev_Git'
+        $clearedOk = (-not $sync.SoftwareSelection.Contains('Dev_Git')) -and ($null -eq $row.DataContext) -and $btn.Content -eq 'Select'
+        Add-Check 'list rows: Select button toggles and shows state' ($selectedOk -and $clearedOk) (
+            "$($rows.Count) rows; selected=$selectedOk cleared=$clearedOk")
     }
 
     # ---- Install Selected / Clear ------------------------------------------
@@ -297,11 +395,8 @@ function Run-FmkButtonTests {
         $okEmpty = (-not $sync.InstallSelectedButton.IsEnabled) -and (-not $sync.ClearSelectionButton.IsEnabled)
         $installText = [string]$sync.InstallSelectedButton.Content
 
-        $tiles = @(Get-SoftwareTiles -Sync $sync)
-        $first = $tiles | Where-Object { $_.Uid -eq 'Dev_Git' }
-        $second = $tiles | Where-Object { $_.Uid -eq 'App_Blender' }
-        Invoke-Click $first
-        Invoke-Click $second
+        Invoke-SoftwareSelect -Sync $sync -Key 'Dev_Git'
+        Invoke-SoftwareSelect -Sync $sync -Key 'App_Blender'
         $selText = [string]$sync.InstallSelectedButton.Content
         $okSel = $sync.InstallSelectedButton.IsEnabled -and ($sync.InstallSelectedButton.Content -match '\(2\)') -and
             ($sync.SelectionStatus.Text -match 'Git') -and ($sync.SelectionStatus.Text -match 'Blender')
@@ -316,8 +411,8 @@ function Run-FmkButtonTests {
     # ---- Queue: risk review cancel -----------------------------------------
     Invoke-Step 'queue: Medium items require the risk review (cancelled)' {
         foreach ($b in $sync.NavPanel.Children) { if ($b.Uid -eq 'Software') { Invoke-Click $b } }
-        $tiles = @(Get-SoftwareTiles -Sync $sync)
-        foreach ($tile in $tiles) { if ($tile.Uid -eq 'Spicetify' -or $tile.Uid -eq 'SpotX') { Invoke-Click $tile } }
+        Invoke-SoftwareSelect -Sync $sync -Key 'Spicetify'
+        Invoke-SoftwareSelect -Sync $sync -Key 'SpotX'
         $before = $ModuleResults.Count
         $dialogsBefore = $global:FmkTestDialogs.Count
         Invoke-Click $sync.InstallSelectedButton
@@ -325,14 +420,14 @@ function Run-FmkButtonTests {
         $ranNothing = ($ModuleResults.Count -eq $before) -and (-not [bool]$sync.QueueRunning)
         Invoke-Click $sync.ClearSelectionButton
         Add-Check 'queue: Medium items require the risk review (cancelled)' ($reviewShown -and $ranNothing) (
-            "review dialog=$reviewShown; nothing ran=$ranNothing")
+            "review dialog=$reviewShown; nothing ran=$ranNothing; selected=$($sync.SoftwareSelection.Count) enabled=$($sync.InstallSelectedButton.IsEnabled) busy=$($sync.Busy)")
     }
 
     # ---- Queue: two unrated items complete --------------------------------
     Invoke-Step 'queue: two selected apps run in order' {
         foreach ($b in $sync.NavPanel.Children) { if ($b.Uid -eq 'Software') { Invoke-Click $b } }
-        $tiles = @(Get-SoftwareTiles -Sync $sync)
-        foreach ($tile in $tiles) { if ($tile.Uid -eq 'Dev_Git' -or $tile.Uid -eq 'App_Blender') { Invoke-Click $tile } }
+        Invoke-SoftwareSelect -Sync $sync -Key 'Dev_Git'
+        Invoke-SoftwareSelect -Sync $sync -Key 'App_Blender'
         Invoke-Click $sync.InstallSelectedButton
         $tail = Get-LogTail -Lines 80
         # The queue logs labels, not keys, so match the summary line only.

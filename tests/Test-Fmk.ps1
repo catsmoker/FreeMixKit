@@ -53,7 +53,7 @@ if (Test-Path -LiteralPath $built) {
     foreach ($fn in @('function Register-Module', 'function Invoke-FmkSoftwareQueue',
             'function Toggle-FmkSoftwareSelection', 'function Get-FmkRiskTooltip',
             'function Show-FmkRiskHelp', 'function Initialize-FmkUi',
-            'function Confirm-FmkQueueRisks', 'function Apply-FmkFilter',
+            'function Confirm-FmkQueueRisk', 'function Apply-FmkFilter',
             'function Test-FmkRiskBadgeVisible', 'function Set-FmkProgress',
             'function Get-FmkProgressRequest', 'function New-FmkAboutPanel',
             'function Get-FmkIssuesUrl', 'function Open-FmkIssuesPage',
@@ -245,7 +245,7 @@ Assert-Test ($cardsText.Contains("'About'") -and $cardsText -notmatch "'Links'")
 $queueText = Read-FileText (Join-Path $Src 'functions\09-queue.ps1')
 Assert-Test ($queueText.Contains('QueueRunning')) 'queue has re-entrancy guard'
 Assert-Test ($queueText.Contains('QueueCancel')) 'queue supports cancel'
-Assert-Test ($queueText.Contains('Confirm-FmkQueueRisks')) 'queue reviews Medium/High before install'
+Assert-Test ($queueText.Contains('Confirm-FmkQueueRisk')) 'queue reviews Medium/High before install'
 Assert-Test ($queueText -notmatch 'Bypass.*UAC|Disable.*UAC|Set-ItemProperty.*EnableLUA') 'queue never bypasses security controls'
 
 # 9b. Window/taskbar icon ------------------------------------------------------------

@@ -280,7 +280,12 @@ function Invoke-ExternalCommand {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
         [Parameter()][string[]]$Arguments = @(),
-        [Parameter()][int[]]$AllowedExitCodes = @()
+        [Parameter()][int[]]$AllowedExitCodes = @(),
+        # Long maintenance commands (DISM, SFC, winget) report useful non-zero
+        # codes that the caller wants to interpret itself instead of turning
+        # into a thrown exception and losing the code. Opt-in only: every
+        # existing caller keeps fail-fast behaviour.
+        [switch]$AllowFailure
     )
 
     if (Test-FmkTaskCancellationRequested) {
@@ -383,7 +388,7 @@ function Invoke-ExternalCommand {
         throw [System.OperationCanceledException]::new('Task canceled by user.')
     }
 
-    if ($exitCode -ne 0 -and $AllowedExitCodes -notcontains $exitCode) {
+    if ($exitCode -ne 0 -and $AllowedExitCodes -notcontains $exitCode -and -not $AllowFailure) {
         throw "Command failed (exit $exitCode): $FilePath $($Arguments -join ' ')"
     }
 

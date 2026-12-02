@@ -175,6 +175,18 @@ function Get-FmkUiState {
         if ($data.width) { $state['width'] = [double]$data.width }
         if ($data.height) { $state['height'] = [double]$data.height }
         if ($data.page) { $state['page'] = [string]$data.page }
+        # Per-page List/Grid choices. Unknown values are dropped rather than
+        # trusted, so a hand-edited file cannot put a page in a broken mode.
+        if ($data.layouts) {
+            $layouts = @{}
+            foreach ($prop in $data.layouts.PSObject.Properties) {
+                if ($FmkLayoutModes -contains [string]$prop.Value) { $layouts[$prop.Name] = [string]$prop.Value }
+            }
+            $state['layouts'] = $layouts
+        }
+        if ($data.sort -and ($FmkSoftwareSorts -contains [string]$data.sort)) {
+            $state['sort'] = [string]$data.sort
+        }
         return $state
     }
     catch {
@@ -202,10 +214,16 @@ function Save-FmkUiState {
                 $height = $window.RestoreBounds.Height
             }
         }
+        $layouts = @{}
+        if ($Sync.Layouts) {
+            foreach ($name in $Sync.Layouts.Keys) { $layouts[[string]$name] = [string]$Sync.Layouts[$name] }
+        }
         $payload = [ordered]@{
-            width  = [int][math]::Round($width)
-            height = [int][math]::Round($height)
-            page   = [string]$Sync.ActiveCategory
+            width   = [int][math]::Round($width)
+            height  = [int][math]::Round($height)
+            page    = [string]$Sync.ActiveCategory
+            layouts = $layouts
+            sort    = [string]$Sync.SoftwareSortKey
         }
         ($payload | ConvertTo-Json -Compress) | Set-Content -LiteralPath $path -Encoding UTF8 -Force
     }
@@ -245,10 +263,20 @@ function Initialize-FmkUi {
 
     $sync = New-FmkSyncState -Window $window -Xaml $Xaml
     $sync.Theme = $Theme
+    # Layout and sort defaults, overridden by saved state below. List is the
+    # default for every page; Software is alphabetical until changed.
+    $sync.Layouts = @{}
+    $sync.SoftwareSortKey = 'NameAZ'
     # Must be global before anything can log or marshal a call.
     $global:sync = $sync
 
     if ($Version -and $sync.VersionBadge) { $sync.VersionBadge.Text = "v$Version" }
+
+    # Saved UI preferences are read before the cards are built, so the first
+    # paint is already in the user's layout and sort order (no rebuild flash).
+    $state = Get-FmkUiState
+    if ($state['layouts']) { $sync.Layouts = $state['layouts'] }
+    if ($state['sort']) { $sync.SoftwareSortKey = $state['sort'] }
 
     Build-FmkNav -Sync $sync
     Build-FmkCards -Sync $sync
@@ -256,7 +284,6 @@ function Initialize-FmkUi {
     # Restore the last window size and page. The size is clamped to the XAML
     # minimums as well as to the screen, so a state file written on a big
     # monitor cannot force a window that will not fit here.
-    $state = Get-FmkUiState
     if ($state['width'] -and $state['height']) {
         $window.Width = [math]::Max($window.MinWidth, $state['width'])
         $window.Height = [math]::Max($window.MinHeight, $state['height'])

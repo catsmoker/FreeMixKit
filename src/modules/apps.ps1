@@ -307,12 +307,60 @@ $Modules["Monkrus"] = {
 
 $Modules["WingetUpgrade"] = {
     Ensure-WingetInstalled
-    $upgradeResult = Invoke-ExternalCommand -FilePath "winget.exe" -Arguments @(
-        "upgrade", "--all", "--include-unknown",
-        "--accept-source-agreements", "--accept-package-agreements"
-    ) -AllowedExitCodes @(-1978335212)
-    if ($upgradeResult.ExitCode -eq -1978335212) {
-        Write-Log "Winget found no applicable upgrades." "Info"
+
+    $mode = [string]$global:sync['Selection_WingetUpgrade']
+    if (-not $mode) { $mode = 'List' }
+
+    # The same call produces the list and drives the upgrade; running it once
+    # and reading its real output keeps the card honest about what is
+    # upgradable instead of implying that something will always be updated.
+    Set-FmkStatus 'WinGet: checking for updates'
+    Write-Log 'Checking available WinGet updates...' 'Info'
+    $list = Invoke-ExternalCommand -FilePath 'winget.exe' -Arguments @(
+        'upgrade', '--include-unknown',
+        '--accept-source-agreements', '--accept-package-agreements'
+    ) -AllowFailure
+    $listCode = if ($list) { [int]$list.ExitCode } else { -1 }
+
+    # 0x8A15002B is "no applicable upgrade found", not a failure.
+    if ($listCode -ne 0 -and $listCode -ne -1978335212) {
+        Write-Log "WinGet could not list updates (exit $listCode). Review the output above." 'Warn'
+        throw "WinGet upgrade check failed (exit $listCode)."
+    }
+    if ($listCode -eq -1978335212) {
+        Write-Log 'No applicable updates found.' 'Info'
+    }
+
+    if ($mode -ne 'All') {
+        Write-Log 'Listing only. Choose "Upgrade all available" and run again to apply the updates above.' 'Info'
+        Set-FmkStatus 'WinGet: update list ready'
+        return
+    }
+
+    if ($listCode -eq -1978335212) {
+        Set-FmkStatus 'WinGet: nothing to update'
+        return
+    }
+
+    if (Test-FmkTaskCancellationRequested) {
+        throw [System.OperationCanceledException]::new('Task canceled by user.')
+    }
+
+    Set-FmkStatus 'WinGet: upgrading packages'
+    Write-Log 'Upgrading all available packages...' 'Info'
+    $upgrade = Invoke-ExternalCommand -FilePath 'winget.exe' -Arguments @(
+        'upgrade', '--all', '--include-unknown',
+        '--accept-source-agreements', '--accept-package-agreements'
+    ) -AllowFailure
+    $code = if ($upgrade) { [int]$upgrade.ExitCode } else { -1 }
+    if ($code -eq 0 -or $code -eq -1978335212) {
+        Write-Log 'WinGet upgrade finished. Review the per-package lines above for anything skipped or failed.' 'Success'
+        Set-FmkStatus 'WinGet: upgrade finished'
+        try { $Script:ModuleExecutionContext['PreviousState'] = "WinGet upgrade exit $code" } catch { }
+    }
+    else {
+        Write-Log "WinGet upgrade finished with exit $code; some packages may have failed. Review the output above." 'Warn'
+        throw "WinGet upgrade failed (exit $code)."
     }
 }
 

@@ -11,7 +11,7 @@
 # bypassed. Failures continue to the next item; nothing retries forever and a
 # failure never silently swaps in an unrelated installer.
 
-function Get-FmkQueueRiskItems {
+function Get-FmkQueueRiskItem {
     param(
         [Parameter(Mandatory)][string[]]$Keys
     )
@@ -25,7 +25,7 @@ function Get-FmkQueueRiskItems {
     return $items
 }
 
-function Confirm-FmkQueueRisks {
+function Confirm-FmkQueueRisk {
     <#
         One combined review for the queue's Medium/High items. Returns $true to
         proceed, $false to cancel. High items require explicit confirmation via
@@ -34,7 +34,7 @@ function Confirm-FmkQueueRisks {
     param(
         [Parameter(Mandatory)][string[]]$Keys
     )
-    $risky = @(Get-FmkQueueRiskItems -Keys $Keys)
+    $risky = @(Get-FmkQueueRiskItem -Keys $Keys)
     if ($risky.Count -eq 0) { return $true }
 
     $lines = @('The selection includes rated items:')
@@ -81,7 +81,7 @@ function Invoke-FmkSoftwareQueue {
     # Snapshot the order: later selection toggles must not mutate a running queue.
     $queue = @($keys)
 
-    if (-not (Confirm-FmkQueueRisks -Keys $queue)) {
+    if (-not (Confirm-FmkQueueRisk -Keys $queue)) {
         Write-Log 'Queue canceled at the risk review.' 'Warn'
         return $null
     }
@@ -134,7 +134,7 @@ function Invoke-FmkSoftwareQueue {
 
             $result = $null
             try {
-                # SkipConfirm=$true because Confirm-FmkQueueRisks already handled
+                # SkipConfirm=$true because Confirm-FmkQueueRisk already handled
                 # confirmation for all Medium/High items upfront.
                 $result = Invoke-FmkRunspace -ActionKey $key -Sync $Sync -SkipConfirm
             }

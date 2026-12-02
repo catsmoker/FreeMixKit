@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="FreeMixKit"
         Height="680" Width="1240"
-        MinHeight="600" MinWidth="920"
+        MinHeight="460" MinWidth="720"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource FmkBg}"
         Foreground="{DynamicResource FmkFg}"
@@ -113,6 +113,12 @@
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
           <Setter Property="Background" Value="{DynamicResource FmkCardHover}"/>
+        </Trigger>
+        <!-- Software list rows mark selection on DataContext (Tag carries the
+             search haystack). The border is the only selection writer. -->
+        <Trigger Property="DataContext" Value="selected">
+          <Setter Property="BorderBrush" Value="{DynamicResource FmkSelect}"/>
+          <Setter Property="BorderThickness" Value="2"/>
         </Trigger>
       </Style.Triggers>
     </Style>
@@ -299,6 +305,55 @@
           </ControlTemplate>
         </Setter.Value>
       </Setter>
+    </Style>
+
+    <!-- Small icon-only List/Grid toggle used in every page toolbar. The
+         glyph comes from Segoe MDL2 Assets (the Windows icon font already on
+         every supported build), so the control needs no image asset. Active
+         state rides on Tag="active", the same convention as nav and chips. -->
+    <Style x:Key="ViewToggleButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource FmkFgMuted}"/>
+      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Width" Value="30"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="Margin" Value="3,0,0,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd"
+                    Background="Transparent"
+                    BorderBrush="{DynamicResource FmkBorder}"
+                    BorderThickness="1"
+                    CornerRadius="2">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkCardHover}"/>
+                <Setter Property="Foreground" Value="{DynamicResource FmkFg}"/>
+              </Trigger>
+              <Trigger Property="Tag" Value="active">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FmkSelect}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FmkSelect}"/>
+                <Setter Property="Foreground" Value="{DynamicResource FmkAccentFg}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- The toolbar's plain text label ("View", "Sort"). -->
+    <Style x:Key="ToolLabel" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource FmkFgMuted}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="0,0,6,0"/>
     </Style>
 
     <!-- Group heading inside a page. Cyan, matching WinUtil's label colour. -->
@@ -605,20 +660,47 @@
 
       <Grid Grid.Column="1" x:Name="MainContent">
 
-        <ScrollViewer x:Name="page_System" Style="{DynamicResource PageScroll}">
-          <StackPanel x:Name="cards_System"/>
-        </ScrollViewer>
+        <!-- One page per Category. Each page is a fixed toolbar row (view
+             controls, sort) above its own scrolling card area, so the controls
+             stay put while cards scroll. Visibility is toggled on the outer
+             Grid, never on the scroller. -->
 
-        <ScrollViewer x:Name="page_Utilities" Style="{DynamicResource PageScroll}">
-          <StackPanel x:Name="cards_Utilities"/>
-        </ScrollViewer>
+        <Grid x:Name="page_System" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <Border Grid.Row="0" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
+            <StackPanel x:Name="toolbar_System" Orientation="Horizontal" HorizontalAlignment="Right"/>
+          </Border>
+          <ScrollViewer Grid.Row="1" x:Name="scroll_System"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        Padding="16,6,16,16">
+            <StackPanel x:Name="cards_System"/>
+          </ScrollViewer>
+        </Grid>
 
-        <!-- The Software page carries its own filter bar (category chips plus
-             a match count), so it is a Grid holding the bar above the
-             scroller rather than a bare ScrollViewer. The inner scroller is
-             what the filter resets via ScrollToTop. -->
+        <Grid x:Name="page_Utilities" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <Border Grid.Row="0" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
+            <StackPanel x:Name="toolbar_Utilities" Orientation="Horizontal" HorizontalAlignment="Right"/>
+          </Border>
+          <ScrollViewer Grid.Row="1" x:Name="scroll_Utilities"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        Padding="16,6,16,16">
+            <StackPanel x:Name="cards_Utilities"/>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- The Software page carries its own action bar, sort/view toolbar
+             and category chips above the scroller. The inner scroller is what
+             the filter resets via ScrollToTop. -->
         <Grid x:Name="page_Software" Visibility="Collapsed">
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -654,12 +736,26 @@
                          TextWrapping="Wrap"/>
             </Grid>
           </Border>
+          <!-- Sort and view controls. Fixed above the chips so they stay
+               reachable at any scroll offset. -->
+          <Border Grid.Row="1" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
+            <Grid>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <TextBlock Text="Sort" Style="{DynamicResource ToolLabel}"/>
+                <ComboBox x:Name="SoftwareSort"
+                          Style="{DynamicResource FmkComboBox}"
+                          Width="150" Height="24"
+                          ToolTip="Sort the application list"/>
+              </StackPanel>
+              <StackPanel x:Name="toolbar_Software" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            </Grid>
+          </Border>
           <!-- Chips and the match count share one row. The chips WRAP rather
                than living in a horizontal scroller: with ten groups the last
                one was permanently half-cut at the right edge, which reads as a
                bug next to a scrollbar that barely shows. A second line is
                cheaper than a chip nobody can press. -->
-          <Grid Grid.Row="1" Margin="16,0,16,0">
+          <Grid Grid.Row="2" Margin="16,0,16,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="Auto"/>
@@ -674,7 +770,7 @@
                hides the element until Set-FmkPage shows it, and visibility is
                toggled on the outer page_Software Grid instead. Styling this
                scroller with it would collapse the whole card area for good. -->
-          <ScrollViewer Grid.Row="2" x:Name="scroll_Software"
+          <ScrollViewer Grid.Row="3" x:Name="scroll_Software"
                         VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled"
                         Padding="16,5,16,12">
@@ -682,13 +778,35 @@
           </ScrollViewer>
         </Grid>
 
-        <ScrollViewer x:Name="page_Activation" Style="{DynamicResource PageScroll}">
-          <StackPanel x:Name="cards_Activation"/>
-        </ScrollViewer>
+        <Grid x:Name="page_Activation" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <Border Grid.Row="0" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
+            <StackPanel x:Name="toolbar_Activation" Orientation="Horizontal" HorizontalAlignment="Right"/>
+          </Border>
+          <ScrollViewer Grid.Row="1" x:Name="scroll_Activation"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        Padding="16,6,16,16">
+            <StackPanel x:Name="cards_Activation"/>
+          </ScrollViewer>
+        </Grid>
 
-        <ScrollViewer x:Name="page_About" Style="{DynamicResource PageScroll}">
-          <StackPanel x:Name="cards_About"/>
-        </ScrollViewer>
+        <Grid x:Name="page_About" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <Border Grid.Row="0" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
+            <StackPanel x:Name="toolbar_About" Orientation="Horizontal" HorizontalAlignment="Right"/>
+          </Border>
+          <ScrollViewer Grid.Row="1" x:Name="scroll_About"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        Padding="16,6,16,16">
+            <StackPanel x:Name="cards_About"/>
+          </ScrollViewer>
+        </Grid>
 
         <!-- Shown when a search filters every card off the page. -->
         <TextBlock x:Name="EmptyPageNotice"

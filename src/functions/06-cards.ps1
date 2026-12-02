@@ -4,18 +4,23 @@
 # Every card is generated from $ModuleMeta, so the registry stays the single
 # source of truth for what appears in the UI.
 #
-# A page is a stack of sections. Each section is a heading plus a body panel,
-# and the body is either
+# A page is one or more sections. Each section is a body panel, optionally
+# preceded by a group heading, and the body is either
 #
-#   * a WrapPanel of tiles  -- categories in $FmkGridCategories, where each
-#     entry is a standalone application and a logo reads better than a row of
-#     text; or
-#   * a StackPanel of list cards -- everything else, where a one-line
-#     description next to the action is the right shape.
+#   * a WrapPanel of fixed-size cards -- Grid mode, chosen per page in the
+#     toolbar and stored in $Sync.Layouts; or
+#   * a StackPanel of list rows -- List mode, the default.
 #
-# Both bodies hold children carrying the module key in Uid and the search
-# haystack in Tag (a Border for list rows, a Button for tiles), so filtering
-# treats them identically.
+# Build-FmkCategoryCards is the only builder; the layout switch and the
+# Software sort change both call it again rather than maintaining a second
+# rendering path. The task pages keep one section per registry Group; Software
+# is a single continuous section so the grid never ends each category with a
+# partial row.
+#
+# Both forms carry the module key in Uid. List rows keep the search haystack in
+# Tag; Software's grid tiles keep it in DataContext (Tag is the selection
+# marker) and its list rows keep the marker in DataContext instead, so
+# filtering treats all of them identically.
 #
 # Click handlers read their inputs from the sender ($this) and from
 # $global:sync. They deliberately never close over function-locals, because
@@ -28,15 +33,23 @@
 # assignment throws at runtime. Compile.ps1 now rejects assignments to automatic
 # variables outright.
 
-# Sidebar order. Each name must match a Category in registry.ps1 and a
-# x:Name="page_<name>" element in ui.xaml; Compile.ps1 enforces this.
-$FmkCategories = @('System', 'Utilities', 'Software', 'Activation', 'About')
+# Sidebar order. Utilities leads because its fixes are the everyday actions;
+# System maintenance follows, then the install catalogue. Each name must match
+# a Category in registry.ps1 and a "page_<name>" element in ui.xaml;
+# Compile.ps1 enforces this.
+$FmkCategories = @('Utilities', 'System', 'Software', 'Activation', 'About')
 
-# Categories drawn as a logo grid. Software is where the standalone applications
-# live, which is exactly the set a user browses by name and icon; the other
-# categories are task lists ("clean this", "fix that") where a compact row per
-# entry is easier to scan.
-$FmkGridCategories = @('Software')
+# Every card page supports List (compact rows, default) and Grid (logo tiles).
+# The choice is per page and persists in ui-state.json. Software's tiles are
+# selection surfaces for the install queue; the other pages' grid tiles carry
+# their normal action button.
+$FmkLayoutModes = @('List', 'Grid')
+
+# Software sort orders, in the order they appear in the toolbar dropdown.
+# All three are deterministic facts from the registry; installed/update sorts
+# are deliberately absent because they would need a winget query per launch.
+$FmkSoftwareSorts = @('NameAZ', 'NameZA', 'Category')
+$FmkSoftwareSortLabels = @('Name (A-Z)', 'Name (Z-A)', 'Category')
 
 # Tile metrics. Every tile sets its own Width/Height to these, so all tiles come
 # out the same size, the columns line up regardless of how long a name or
@@ -100,8 +113,44 @@ function Get-FmkModuleKeys {
 }
 
 function Test-FmkGridCategory {
-    param([Parameter(Mandatory)][string]$Category)
-    return ($FmkGridCategories -contains $Category)
+    <# True when the page is currently in Grid mode. #>
+    param(
+        [Parameter(Mandatory)][string]$Category,
+        $Sync = $null
+    )
+    if (-not $Sync) { $Sync = $global:sync }
+    return ((Get-FmkLayoutMode -Category $Category -Sync $Sync) -eq 'Grid')
+}
+
+function Get-FmkLayoutMode {
+    <# Saved List/Grid choice for a page; List when nothing was saved. #>
+    param(
+        [Parameter(Mandatory)][string]$Category,
+        [Parameter(Mandatory)]$Sync
+    )
+    $mode = 'List'
+    if ($Sync.Layouts -and $Sync.Layouts.ContainsKey($Category)) {
+        $mode = [string]$Sync.Layouts[$Category]
+    }
+    if ($FmkLayoutModes -notcontains $mode) { $mode = 'List' }
+    return $mode
+}
+
+function Get-FmkOrderedKeys {
+    <# Module keys for a page in display order. #>
+    param(
+        [Parameter(Mandatory)][string]$Category,
+        [Parameter(Mandatory)]$Sync
+    )
+
+    $keys = @(Get-FmkModuleKeys -Category $Category)
+    if ($Category -ne 'Software') { return $keys }
+
+    switch ([string]$Sync.SoftwareSortKey) {
+        'NameZA' { return @($keys | Sort-Object -Property @{ Expression = { [string]$ModuleMeta[$_].Label } } -Descending) }
+        'Category' { return @($keys | Sort-Object -Property @{ Expression = { [string]$ModuleMeta[$_].Group } }, @{ Expression = { [string]$ModuleMeta[$_].Label } }) }
+        default { return @($keys | Sort-Object -Property @{ Expression = { [string]$ModuleMeta[$_].Label } }) }
+    }
 }
 
 function Test-FmkLowContrast {
@@ -404,12 +453,25 @@ function New-FmkCard {
     $card.Tag = ("$($meta.Label) $($meta.Description)").ToLowerInvariant()
 
     $grid = New-Object System.Windows.Controls.Grid
+    $colLogo = New-Object System.Windows.Controls.ColumnDefinition
+    $colLogo.Width = [System.Windows.GridLength]::Auto
     $colText = New-Object System.Windows.Controls.ColumnDefinition
     $colText.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
     $colActions = New-Object System.Windows.Controls.ColumnDefinition
     $colActions.Width = [System.Windows.GridLength]::Auto
+    [void]$grid.ColumnDefinitions.Add($colLogo)
     [void]$grid.ColumnDefinitions.Add($colText)
     [void]$grid.ColumnDefinitions.Add($colActions)
+
+    # --- column 0: recognizable mark ----------------------------------------
+    # Every card gets one, so a user scans by icon rather than by reading every
+    # label. The same helper that draws software tiles draws these; a missing
+    # asset falls back to initials instead of blocking construction.
+    $logo = New-FmkLogoBox -Key $Key -Meta $meta -Sync $Sync
+    $logo.VerticalAlignment = [System.Windows.VerticalAlignment]::Top
+    $logo.Margin = New-Object System.Windows.Thickness(0, 1, 12, 0)
+    [System.Windows.Controls.Grid]::SetColumn($logo, 0)
+    [void]$grid.Children.Add($logo)
 
     # --- left: title + description -------------------------------------------
     $left = New-Object System.Windows.Controls.StackPanel
@@ -430,7 +492,7 @@ function New-FmkCard {
     if ($resources.Contains('FmkFgMuted')) { $desc.Foreground = $resources['FmkFgMuted'] }
     [void]$left.Children.Add($desc)
 
-    [System.Windows.Controls.Grid]::SetColumn($left, 0)
+    [System.Windows.Controls.Grid]::SetColumn($left, 1)
     [void]$grid.Children.Add($left)
 
     # --- right: risk badge + action ------------------------------------------
@@ -474,10 +536,32 @@ function New-FmkCard {
         [void]$right.Children.Add($combo)
     }
 
-    [void]$right.Children.Add((New-FmkActionButton -Key $Key -Meta $meta -Sync $Sync -Caption $meta.ActionLabel))
-
-    [System.Windows.Controls.Grid]::SetColumn($right, 1)
+    [System.Windows.Controls.Grid]::SetColumn($right, 2)
     [void]$grid.Children.Add($right)
+
+    # Software rows are selection surfaces for the install queue, exactly like
+    # the grid tiles. The marker rides on DataContext (Tag holds the search
+    # haystack) and the card style draws the selected border from it.
+    if ($meta.Category -eq 'Software') {
+        $selected = [bool]($Sync.SoftwareSelection -and $Sync.SoftwareSelection.Contains($Key))
+        $card.DataContext = if ($selected) { 'selected' } else { $null }
+
+        $select = New-Object System.Windows.Controls.Button
+        $select.Style = $Sync.FmkWindow.FindResource('RunButton')
+        $select.Content = if ($selected) { 'Selected' } else { 'Select' }
+        $select.Uid = "$Key|select"
+        $select.ToolTip = if ($selected) { "Deselect $($meta.Label)" } else { "Select $($meta.Label) for the install queue" }
+        [void]$select.Add_Click({
+                [void](Toggle-FmkSoftwareSelection -ActionKey (($this.Uid -split '\|')[0]) -Sync $global:sync)
+            })
+        # Parked so Update-FmkTileSelectionVisual can retitle it without
+        # walking the visual tree.
+        $card.Resources.Add('FmkSelectButton', $select)
+        [void]$right.Children.Add($select)
+    }
+    else {
+        [void]$right.Children.Add((New-FmkActionButton -Key $Key -Meta $meta -Sync $Sync -Caption $meta.ActionLabel))
+    }
 
     $card.Child = $grid
     return $card
@@ -588,6 +672,92 @@ function New-FmkTile {
     return $tile
 }
 
+function New-FmkGridCard {
+    <#
+        A fixed-size grid card for the non-Software pages: logo, name,
+        description, risk badge and the card's normal action button. Software
+        keeps using New-FmkTile, because there the whole tile is a selection
+        surface rather than a launcher.
+
+        The size is set on the card, never on the WrapPanel: a Collapsed card
+        must drop out of the layout so a filtered grid reflows from the
+        top-left instead of leaving holes.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Key,
+        [Parameter(Mandatory)]$Sync
+    )
+
+    $meta = $ModuleMeta[$Key]
+    $card = New-Object System.Windows.Controls.Border
+    $card.Style = $Sync.FmkWindow.FindResource('Card')
+    $card.Uid = $Key
+    $card.Tag = ("$($meta.Label) $($meta.Description)").ToLowerInvariant()
+    $card.Width = 176
+    $card.Height = 168
+    $card.Margin = New-Object System.Windows.Thickness(5)
+    $card.Padding = New-Object System.Windows.Thickness(8)
+
+    $grid = New-Object System.Windows.Controls.Grid
+    $r1 = New-Object System.Windows.Controls.RowDefinition
+    $r1.Height = [System.Windows.GridLength]::Auto
+    $r2 = New-Object System.Windows.Controls.RowDefinition
+    $r2.Height = [System.Windows.GridLength]::Auto
+    $r3 = New-Object System.Windows.Controls.RowDefinition
+    $r3.Height = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+    $r4 = New-Object System.Windows.Controls.RowDefinition
+    $r4.Height = [System.Windows.GridLength]::Auto
+    foreach ($r in @($r1, $r2, $r3, $r4)) { [void]$grid.RowDefinitions.Add($r) }
+
+    $logo = New-FmkLogoBox -Key $Key -Meta $meta -Sync $Sync
+    $logo.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
+    [System.Windows.Controls.Grid]::SetRow($logo, 0)
+    [void]$grid.Children.Add($logo)
+
+    $name = New-Object System.Windows.Controls.TextBlock
+    $name.Text = $meta.Label
+    $name.FontSize = 12
+    $name.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $name.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $name.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
+    $name.TextAlignment = [System.Windows.TextAlignment]::Center
+    $name.Height = $FmkTileNameHeight
+    $name.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
+    [System.Windows.Controls.Grid]::SetRow($name, 1)
+    [void]$grid.Children.Add($name)
+
+    $desc = New-Object System.Windows.Controls.TextBlock
+    $desc.Text = $meta.Description
+    $desc.FontSize = 11
+    $desc.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $desc.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
+    $desc.TextAlignment = [System.Windows.TextAlignment]::Center
+    $desc.Height = $FmkTileDescriptionHeight
+    $desc.Margin = New-Object System.Windows.Thickness(0, 3, 0, 0)
+    if ($Sync.FmkWindow.Resources.Contains('FmkFgMuted')) {
+        $desc.Foreground = $Sync.FmkWindow.Resources['FmkFgMuted']
+    }
+    [System.Windows.Controls.Grid]::SetRow($desc, 2)
+    $desc.VerticalAlignment = [System.Windows.VerticalAlignment]::Top
+    [void]$grid.Children.Add($desc)
+
+    $actions = New-Object System.Windows.Controls.StackPanel
+    $actions.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $actions.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
+    $actions.VerticalAlignment = [System.Windows.VerticalAlignment]::Bottom
+    $badge = New-FmkRiskBadge -Meta $meta -Sync $Sync
+    if ($badge) {
+        $badge.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+        [void]$actions.Children.Add($badge)
+    }
+    [void]$actions.Children.Add((New-FmkActionButton -Key $Key -Meta $meta -Sync $Sync -Caption $meta.ActionLabel))
+    [System.Windows.Controls.Grid]::SetRow($actions, 3)
+    [void]$grid.Children.Add($actions)
+
+    $card.Child = $grid
+    return $card
+}
+
 function New-FmkSectionBody {
     <#
         Wraps one group's entries in the panel its category calls for. Returns the
@@ -667,77 +837,185 @@ function Set-FmkSoftwareGroup {
     Apply-FmkFilter -Sync $Sync
 }
 
-function Build-FmkCards {
+function New-FmkViewControls {
+    <#
+        Builds the small List/Grid pair in a page toolbar. Buttons carry the
+        page and mode in Uid ("Category|Mode") so the click handler needs no
+        captured locals -- PowerShell scriptblocks do not close over them.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Category,
+        [Parameter(Mandatory)]$Sync
+    )
+
+    $panel = $Sync.FmkWindow.FindName("toolbar_$Category")
+    if (-not $panel) { return }
+    $panel.Children.Clear()
+
+    $label = New-Object System.Windows.Controls.TextBlock
+    $label.Text = 'View'
+    $label.Style = $Sync.FmkWindow.FindResource('ToolLabel')
+    [void]$panel.Children.Add($label)
+
+    foreach ($mode in $FmkLayoutModes) {
+        $btn = New-Object System.Windows.Controls.Button
+        $btn.Style = $Sync.FmkWindow.FindResource('ViewToggleButton')
+        # Segoe MDL2 Assets: E8FD bulleted list, E80A grid view. The glyph is
+        # set in code because XAML entity syntax inside a PowerShell-built
+        # control is error-prone and the font family comes from the style.
+        $btn.Content = if ($mode -eq 'List') { [string][char]0xE8FD } else { [string][char]0xE80A }
+        $btn.Uid = "$Category|$mode"
+        $btn.ToolTip = if ($mode -eq 'List') { 'List view' } else { 'Grid view' }
+        $btn.IsTabStop = $true
+        [void]$btn.Add_Click({
+                $parts = $this.Uid -split '\|', 2
+                Set-FmkLayoutMode -Category $parts[0] -Mode $parts[1] -Sync $global:sync
+            })
+        [void]$panel.Children.Add($btn)
+    }
+
+    Update-FmkViewControls -Category $Category -Sync $Sync
+}
+
+function Update-FmkViewControls {
+    <# Marks the active mode and keeps the state visible without a rebuild. #>
+    param(
+        [Parameter(Mandatory)][string]$Category,
+        [Parameter(Mandatory)]$Sync
+    )
+    $panel = $Sync.FmkWindow.FindName("toolbar_$Category")
+    if (-not $panel) { return }
+    $active = Get-FmkLayoutMode -Category $Category -Sync $Sync
+    foreach ($child in $panel.Children) {
+        if ($child -isnot [System.Windows.Controls.Button]) { continue }
+        $btnMode = ($child.Uid -split '\|', 2)[1]
+        $child.Tag = if ($btnMode -eq $active) { 'active' } else { $null }
+    }
+}
+
+function Set-FmkLayoutMode {
+    <# Switches a page between List and Grid, rebuilds it and saves the choice. #>
+    param(
+        [Parameter(Mandatory)][string]$Category,
+        [Parameter(Mandatory)][ValidateSet('List', 'Grid')][string]$Mode,
+        [Parameter(Mandatory)]$Sync
+    )
+    if (-not $Sync.Layouts) { $Sync.Layouts = @{} }
+    # Rebuilding a page while a module runs would recreate its action buttons in
+    # the enabled state and could start a duplicate operation. Layout changes
+    # are cosmetic, so they wait.
+    if ([bool]$Sync.Busy -or [bool]$Sync.QueueRunning) {
+        Write-Log 'Layout change ignored: a task is running.' 'Warn'
+        Update-FmkViewControls -Category $Category -Sync $Sync
+        return
+    }
+    $Sync.Layouts[$Category] = $Mode
+    Build-FmkCategoryCards -Category $Category -Sync $Sync
+    Update-FmkViewControls -Category $Category -Sync $Sync
+    Apply-FmkFilter -Sync $Sync
+    try { Save-FmkUiState -Sync $Sync } catch { }
+}
+
+function Build-FmkSortBox {
+    <# Populates the Software sort dropdown once and wires its change handler. #>
     param([Parameter(Mandatory)]$Sync)
 
-    $Sync.CardSections = @{}
+    $box = $Sync.SoftwareSort
+    if (-not $box) { return }
 
-    foreach ($category in $FmkCategories) {
-        $cardPanel = $Sync.FmkWindow.FindName("cards_$category")
-        if (-not $cardPanel) { continue }
+    $Sync.SoftwareSortWired = $false
+    $box.Items.Clear()
+    foreach ($sortLabel in $FmkSoftwareSortLabels) { [void]$box.Items.Add($sortLabel) }
 
-        $cardPanel.Children.Clear()
-        $sections = New-Object System.Collections.ArrayList
-        $Sync.CardSections[$category] = $sections
+    $current = [array]::IndexOf($FmkSoftwareSorts, [string]$Sync.SoftwareSortKey)
+    if ($current -lt 0) { $current = 0 }
+    $box.SelectedIndex = $current
 
-        # Short risk intro on pages that carry badges. Hovering a badge shows
-        # the full breakdown; the header and Software action bar link the
-        # complete Low/Medium/High criteria.
-        if (-not (Test-FmkGridCategory -Category $category)) {
-            $hasRated = $false
-            foreach ($k in (Get-FmkModuleKeys -Category $category)) {
-                $r = [string]$ModuleMeta[$k].Risk
-                if ($r -eq 'Medium' -or $r -eq 'High') { $hasRated = $true; break }
-            }
-            if ($hasRated) {
-                $intro = New-Object System.Windows.Controls.TextBlock
-                $intro.Text = 'Risk badges mark Low, Medium, and High entries. Hover a badge for the reason; see Risk ratings? for the criteria.'
-                $intro.FontSize = 11
-                $intro.TextWrapping = [System.Windows.TextWrapping]::Wrap
-                $intro.Margin = New-Object System.Windows.Thickness(2, 0, 0, 8)
-                try {
-                    if ($Sync.FmkWindow.Resources.Contains('FmkFgMuted')) {
-                        $intro.Foreground = $Sync.FmkWindow.Resources['FmkFgMuted']
-                    }
+    [void]$box.Add_SelectionChanged({
+            if (-not $global:sync -or -not $global:sync.SoftwareSortWired) { return }
+            $index = $this.SelectedIndex
+            if ($index -lt 0 -or $index -ge $global:sync.SoftwareSortOptions.Count) { return }
+            $sort = $global:sync.SoftwareSortOptions[$index]
+            if ($sort -eq $global:sync.SoftwareSortKey) { return }
+            if ([bool]$global:sync.Busy -or [bool]$global:sync.QueueRunning) {
+                Write-Log 'Sort change ignored: a task is running.' 'Warn'
+                $old = [array]::IndexOf($global:sync.SoftwareSortOptions, [string]$global:sync.SoftwareSortKey)
+                if ($old -ge 0) {
+                    $global:sync.SoftwareSortWired = $false
+                    $this.SelectedIndex = $old
+                    $global:sync.SoftwareSortWired = $true
                 }
-                catch { }
-                [void]$cardPanel.Children.Add($intro)
+                return
             }
+            $global:sync.SoftwareSortKey = $sort
+            Build-FmkCategoryCards -Category 'Software' -Sync $global:sync
+            Apply-FmkFilter -Sync $global:sync
+            try { Save-FmkUiState -Sync $global:sync } catch { }
+        })
+    $Sync.SoftwareSortOptions = $FmkSoftwareSorts
+    $Sync.SoftwareSortWired = $true
+}
+
+function Build-FmkCategoryCards {
+    <#
+        Builds one page in its current layout. Reused by the initial build, the
+        List/Grid switch and the Software sort change, so there is exactly one
+        place that knows how a page is assembled.
+
+        Software is one continuous flow body: a WrapPanel per category group
+        left a partial row at every group boundary, which is what made the old
+        grid look scattered. Group membership is still visible and filterable
+        through the chips above; the grid itself stays evenly filled.
+
+        The task pages keep their group headings, because there a heading is
+        part of the information ("Fixes" vs "Third-Party Utilities").
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Category,
+        [Parameter(Mandatory)]$Sync
+    )
+
+    $cardPanel = $Sync.FmkWindow.FindName("cards_$Category")
+    if (-not $cardPanel) { return }
+
+    $cardPanel.Children.Clear()
+    if (-not $Sync.CardSections) { $Sync.CardSections = @{} }
+    $sections = New-Object System.Collections.ArrayList
+    $Sync.CardSections[$Category] = $sections
+
+    if ($Category -ne 'Software') {
+        $hasRated = $false
+        foreach ($k in (Get-FmkModuleKeys -Category $Category)) {
+            $r = [string]$ModuleMeta[$k].Risk
+            if ($r -eq 'Medium' -or $r -eq 'High') { $hasRated = $true; break }
+        }
+        if ($hasRated) {
+            $intro = New-Object System.Windows.Controls.TextBlock
+            $intro.Text = 'Risk badges mark Low, Medium, and High entries. Hover a badge for the reason; see Risk ratings? for the criteria.'
+            $intro.FontSize = 11
+            $intro.TextWrapping = [System.Windows.TextWrapping]::Wrap
+            $intro.Margin = New-Object System.Windows.Thickness(2, 0, 0, 8)
+            if ($Sync.FmkWindow.Resources.Contains('FmkFgMuted')) {
+                $intro.Foreground = $Sync.FmkWindow.Resources['FmkFgMuted']
+            }
+            [void]$cardPanel.Children.Add($intro)
         }
 
-        # About page lead-in: product description, implemented features, and
-        # support actions. The registry cards below it (repository, website,
-        # shortcut) are preserved unchanged.
-        if ($category -eq 'About') {
+        if ($Category -eq 'About') {
             [void]$cardPanel.Children.Add((New-FmkAboutPanel -Sync $Sync))
         }
+    }
 
-        $isGrid = Test-FmkGridCategory -Category $category
-        $currentGroup = $null
-        $body = $null
+    $isGrid = (Get-FmkLayoutMode -Category $Category -Sync $Sync) -eq 'Grid'
+    $orderedKeys = @(Get-FmkOrderedKeys -Category $Category -Sync $Sync)
 
-        foreach ($key in (Get-FmkModuleKeys -Category $category)) {
-            $meta = $ModuleMeta[$key]
+    if ($Category -eq 'Software') {
+        $body = New-FmkSectionBody -Grid $isGrid
+        if ($isGrid) { $body.Margin = New-Object System.Windows.Thickness(-5, 0, -5, 0) }
+        [void]$cardPanel.Children.Add($body)
+        [void]$sections.Add(@{ Heading = $null; Body = $body })
 
-            if ($meta.Group -and $meta.Group -ne $currentGroup) {
-                $currentGroup = $meta.Group
-
-                $heading = New-Object System.Windows.Controls.TextBlock
-                $heading.Text = $currentGroup.ToUpperInvariant()
-                $heading.Style = $Sync.FmkWindow.FindResource('SectionHeading')
-                [void]$cardPanel.Children.Add($heading)
-
-                $body = New-FmkSectionBody -Grid $isGrid
-                [void]$cardPanel.Children.Add($body)
-
-                # Kept so Apply-FmkFilter can hide a heading whose entries are
-                # all filtered out -- walking the page's children instead would
-                # mean re-deriving which heading belongs to which body.
-                [void]$sections.Add(@{ Heading = $heading; Body = $body })
-            }
-
-            if (-not $body) { continue }
-
+        foreach ($key in $orderedKeys) {
             $card = if ($isGrid) {
                 New-FmkTile -Key $key -Sync $Sync
             }
@@ -746,9 +1024,52 @@ function Build-FmkCards {
             }
             [void]$body.Children.Add($card)
         }
+        return
+    }
+
+    $currentGroup = $null
+    $body = $null
+    foreach ($key in $orderedKeys) {
+        $meta = $ModuleMeta[$key]
+
+        if ($meta.Group -and $meta.Group -ne $currentGroup) {
+            $currentGroup = $meta.Group
+
+            $heading = New-Object System.Windows.Controls.TextBlock
+            $heading.Text = $currentGroup.ToUpperInvariant()
+            $heading.Style = $Sync.FmkWindow.FindResource('SectionHeading')
+            [void]$cardPanel.Children.Add($heading)
+
+            $body = New-FmkSectionBody -Grid $isGrid
+            if ($isGrid) { $body.Margin = New-Object System.Windows.Thickness(-5, 0, -5, 0) }
+            [void]$cardPanel.Children.Add($body)
+            [void]$sections.Add(@{ Heading = $heading; Body = $body })
+        }
+
+        if (-not $body) { continue }
+
+        $card = if ($isGrid) {
+            New-FmkGridCard -Key $key -Sync $Sync
+        }
+        else {
+            New-FmkCard -Key $key -Sync $Sync
+        }
+        [void]$body.Children.Add($card)
+    }
+}
+
+function Build-FmkCards {
+    param([Parameter(Mandatory)]$Sync)
+
+    $Sync.CardSections = @{}
+
+    foreach ($category in $FmkCategories) {
+        Build-FmkCategoryCards -Category $category -Sync $Sync
+        New-FmkViewControls -Category $category -Sync $Sync
     }
 
     Build-FmkSoftwareChips -Sync $Sync
+    Build-FmkSortBox -Sync $Sync
 }
 
 function Build-FmkNav {
@@ -829,9 +1150,9 @@ function Apply-FmkFilter {
     $term = ''
     if ($Sync.SearchBox.Text) { $term = $Sync.SearchBox.Text.Trim().ToLowerInvariant() }
 
-    $isGridPage = Test-FmkGridCategory -Category $category
+    $isSoftware = $category -eq 'Software'
     $group = $null
-    if ($Sync.SoftwareGroup -and $isGridPage) {
+    if ($Sync.SoftwareGroup -and $isSoftware) {
         $group = $Sync.SoftwareGroup
     }
 
@@ -863,23 +1184,21 @@ function Apply-FmkFilter {
 
         # A heading with nothing under it is noise, so it goes with its entries.
         # Collapsed rather than hidden so it takes no space in the StackPanel.
-        #
-        # Grid pages hide headings entirely while every group is on screen: the
-        # chips above already name the groups, and a full catalogue carries ten
-        # of them, which was ~240px of nothing but scrolling. Filtering to one
-        # group is the case where a heading still earns its line.
-        $showHeading = if ($isGridPage) { ($hits -gt 0) -and [bool]$group } else { $hits -gt 0 }
-        $section.Heading.Visibility = if ($showHeading) {
-            [System.Windows.Visibility]::Visible
-        }
-        else {
-            [System.Windows.Visibility]::Collapsed
+        # The Software flow body has no heading at all; guard for that.
+        $showHeading = ($null -ne $section.Heading) -and ($hits -gt 0)
+        if ($section.Heading) {
+            $section.Heading.Visibility = if ($showHeading) {
+                [System.Windows.Visibility]::Visible
+            }
+            else {
+                [System.Windows.Visibility]::Collapsed
+            }
         }
 
         $visible += $hits
     }
 
-    if ((Test-FmkGridCategory -Category $category) -and $Sync.SoftwareCount) {
+    if ($isSoftware -and $Sync.SoftwareCount) {
         $total = @(Get-FmkModuleKeys -Category $category).Count
         if (($term -eq '') -and (-not $group)) {
             $Sync.SoftwareCount.Text = "$total applications"
@@ -912,8 +1231,8 @@ function Apply-FmkFilter {
     }
 
     if ($visible -eq 0) {
-        # The grid pages list applications; the others list tasks.
-        $Sync.EmptyPageNotice.Text = if (Test-FmkGridCategory -Category $category) {
+        # The Software page lists applications; the others list tasks.
+        $Sync.EmptyPageNotice.Text = if ($isSoftware) {
             'No applications found'
         }
         else {
@@ -967,8 +1286,23 @@ function Update-FmkTileSelectionVisual {
     foreach ($section in $sections) {
         foreach ($card in $section.Body.Children) {
             if ($card.Uid -ne $ActionKey) { continue }
-            $card.Tag = if ($selected) { 'selected' } else { $null }
-            try { Update-FmkTileTooltip -Tile $card -Meta $ModuleMeta[$ActionKey] } catch { }
+            if ($card -is [System.Windows.Controls.Button]) {
+                # Grid tile: Tag is the selection marker (haystack lives in
+                # DataContext).
+                $card.Tag = if ($selected) { 'selected' } else { $null }
+                try { Update-FmkTileTooltip -Tile $card -Meta $ModuleMeta[$ActionKey] } catch { }
+            }
+            else {
+                # List row: DataContext is the marker (Tag is the haystack),
+                # and the row's Select button is retitled from the same fact.
+                $card.DataContext = if ($selected) { 'selected' } else { $null }
+                if ($card.Resources.Contains('FmkSelectButton')) {
+                    $select = $card.Resources['FmkSelectButton']
+                    $select.Content = if ($selected) { 'Selected' } else { 'Select' }
+                    $label = [string]$ModuleMeta[$ActionKey].Label
+                    $select.ToolTip = if ($selected) { "Deselect $label" } else { "Select $label for the install queue" }
+                }
+            }
         }
     }
 }

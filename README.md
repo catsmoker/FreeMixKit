@@ -5,7 +5,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-blue)
 [![GitHub stars](https://github.com/catsmoker/FreeMixKit/stargazers)](https://github.com/catsmoker/FreeMixKit/stargazers)
 
-A Windows toolbox in one PowerShell file: a WPF desktop app that bundles system maintenance, developer setup, everyday utilities, and activation helpers. **53 entries across 5 pages, one window, no installer.**
+A Windows toolbox in one PowerShell file: a WPF desktop app that bundles system maintenance, developer setup, everyday utilities, and activation helpers. **54 entries across 5 pages, one window, no installer.**
 
 | Main window | Software |
 |---|---|
@@ -19,14 +19,17 @@ A Windows toolbox in one PowerShell file: a WPF desktop app that bundles system 
 - **Independent installs:** every app is its own card with a verified WinGet ID, falling back to the vendor's download page. Nothing installs another card's packages.
 - **Risk ratings:** untagged for ordinary verified installs; Low/Medium/High carry the reason, dimensions, and evidence on hover.
 - **Honest progress:** measured percentage when it exists, indeterminate when it does not, never a fabricated number.
+- **List or Grid, your choice:** every card page switches between compact rows (default) and responsive logo tiles; the choice and the Software sort order persist in `%TEMP%\FreeMixKit\ui-state.json`.
+- **Small-window friendly:** resizable from 720x460 up, with wrapping toolbars and cards that reflow instead of clipping.
+- **Real icons:** every card carries a vendored brand mark or a standard tool glyph; nothing is fetched at startup and missing art falls back to initials.
 - **Self-elevating:** requests admin once and relaunches with `-STA`, which the WPF UI needs.
 
 ## What's inside
 
 | Page | Entries |
 |---|---|
-| **System** (4) | Disk cleanup, SFC/DISM repair, MRT + KVRT scan, hardware/Windows report |
-| **Utilities** (5) | CRU resolution fix, ms-gamebar-fix, Winget upgrade, WinUtil, Winhance |
+| **Utilities** (5) | CRU resolution fix, ms-gamebar-fix, WinUtil, optimizerDuck, Winhance |
+| **System** (5) | System cleanup, DISM/SFC repair (4 modes), MRT + KVRT scan, hardware/Windows report, WinGet upgrade |
 | **Software** (35) | Development, Productivity, Video & Image, Gaming, Maintenance, Media, Messaging, Browsers, File Sharing |
 | **Activation** (6) | MAS, IAS, Adobe CC, GenP (3 sources), Adobe Cleaner, Monkrus picker |
 | **About** (3) | Repository, website, desktop shortcut — plus Report Issue and Share Logs buttons |
@@ -53,12 +56,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\w.ps1
 
 ## Building
 
-`w.ps1` is **generated** — edit `src/`, then rebuild:
+`w.ps1` is **generated** — edit `src/`, then rebuild. Static analysis rules live in `PSScriptAnalyzerSettings.psd1` (Error/Warning clean):
 
 ```powershell
 .\Compile.ps1           # rebuild w.ps1 from src/
 .\Compile.ps1 -Verify   # fast wiring validation, writes nothing
-.\Compile.ps1 -Tests    # build, then run tests\Test-Fmk.ps1 (283 checks)
+.\Compile.ps1 -Tests    # build, then run tests\Test-Fmk.ps1 (285 checks)
+powershell -STA -File .\tests\Test-FmkButtons.ps1        # 44 real-window checks
+powershell -Command "Invoke-Pester .\tests\FreeMixKit.Tests.ps1"   # 13 Pester checks
 ```
 
 `Compile.ps1` fails the build on: a source file that does not parse, an assignment to a read-only automatic variable, a `Category` with no `page_<Category>` in the XAML, a `%%Token%%` with no theme key, ill-formed XAML (e.g. a `--` inside a comment), a logo entry that is neither brand mark nor monogram, a `Logo = "X"` naming a missing asset, or a `Register-Module` pointing at a missing `$Modules` key. Output is CRLF, UTF-8 without BOM.
@@ -71,9 +76,10 @@ Three rules that are load-bearing:
 
 - Never hand `Dispatcher.Invoke` a scriptblock created in a runspace (it carries that runspace's state and deadlocks). Park arguments on `$global:sync` and call the UI-thread delegates.
 - Click handlers read `$this.Uid` and `$global:sync` — scriptblocks do not close over locals.
-- The Software grid's tiles carry their own size; `WrapPanel.ItemWidth`/`ItemHeight` would leave holes where filtered-out tiles used to be.
+- Cards and tiles carry their own size; `WrapPanel.ItemWidth`/`ItemHeight` would leave holes where filtered-out cards used to be. Software is one continuous card flow, so grid rows stay full instead of ending at every category boundary.
+- Layout and sort changes rebuild the active page; both refuse to rebuild while a module or the install queue is running, which is what stops a rebuild from re-enabling action buttons mid-task.
 
-**State lives in `%TEMP%\FreeMixKit`** (`temp/`, `logs/`, `downloads/`, `ui-state.json`) — the Windows temp folder, never a folder at a drive root. Window size and last page persist there; the session log is append-only and rotates at 2 MB.
+**State lives in `%TEMP%\FreeMixKit`** (`temp/`, `logs/`, `downloads/`, `ui-state.json`) — the Windows temp folder, never a folder at a drive root. Window size, last page, per-page List/Grid choice and Software sort persistence live there; the session log is append-only and rotates at 2 MB.
 
 ## Risk ratings
 
