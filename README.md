@@ -5,7 +5,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-blue)
 [![GitHub stars](https://github.com/catsmoker/FreeMixKit/stargazers)](https://github.com/catsmoker/FreeMixKit/stargazers)
 
-A Windows toolbox in one PowerShell file: a WPF desktop app that bundles system maintenance, developer setup, everyday utilities, and activation helpers. **55 entries across 5 pages, one window, no installer.**
+A Windows toolbox in one PowerShell file: a WPF desktop app that bundles system maintenance, developer setup, everyday utilities, and activation helpers. **54 cards across 6 pages, 55 actions** (the Software toolbar's WinGet updater is an action, not a card), **one window, no installer.**
 
 | Main window (dark) | Software (light, grid) |
 |---|---|
@@ -18,6 +18,7 @@ Asset sources and licences are listed in [`docs/ASSETS.md`](docs/ASSETS.md).
 - **One file to run:** `w.ps1` is self-contained — UI, modules, icons and theme included.
 - **Background work:** long tasks (SFC, DISM, installs) run on a background runspace, so the window never freezes and output streams live.
 - **Software queue:** click tiles to select, then **Install Selected (n)** installs them in order with per-item results and a final summary. Filtering never deselects.
+- **Updates, not another card:** **Updates** in the Software action bar lists what WinGet can upgrade and lets you pick, instead of pretending to be an app you install. Nothing changes on a listing run.
 - **Independent installs:** every app is its own card with a verified WinGet ID, falling back to the vendor's download page. Nothing installs another card's packages.
 - **Risk ratings:** untagged for ordinary verified installs; Low/Medium/High carry the reason, dimensions, and evidence on hover.
 - **Honest progress:** measured percentage when it exists, indeterminate when it does not, never a fabricated number.
@@ -33,8 +34,9 @@ Asset sources and licences are listed in [`docs/ASSETS.md`](docs/ASSETS.md).
 | Page | Entries |
 |---|---|
 | **Utilities** (5) | CRU resolution fix, ms-gamebar-fix, WinUtil, optimizerDuck, Winhance |
-| **System** (5) | System cleanup, DISM/SFC repair (4 modes), MRT + KVRT scan, hardware/Windows report, WinGet upgrade |
-| **Software** (35) | Development, Productivity, Video & Image, Gaming, Maintenance, Media, Messaging, Browsers, File Sharing |
+| **System** (4) | System cleanup, DISM/SFC repair (4 modes), MRT + KVRT scan, hardware/Windows report |
+| **Software** (34) | Development, Productivity, Video & Image, Gaming, Maintenance, Media, Messaging, Browsers, File Sharing — plus the **Updates** action in its toolbar |
+| **Personalization** (1) | Bibata Cursor (`Appearance`) — installed with its INF, reversible from Settings |
 | **Activation** (6) | MAS, IAS, Adobe CC, GenP (3 sources), Adobe Cleaner, Monkrus picker |
 | **About** (4) | Repository, website, desktop shortcut, Clear FreeMixKit Cache — plus Report Issue and Share Logs buttons |
 
@@ -65,9 +67,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\w.ps1
 ```powershell
 .\Compile.ps1           # rebuild w.ps1 from src/
 .\Compile.ps1 -Verify   # fast wiring validation, writes nothing
-.\Compile.ps1 -Tests    # build, then run tests\Test-Fmk.ps1 (285 checks)
-powershell -STA -File .\tests\Test-FmkButtons.ps1        # 44 real-window checks
-powershell -Command "Invoke-Pester .\tests\FreeMixKit.Tests.ps1"   # 13 Pester checks
+.\Compile.ps1 -Tests    # build, then run tests\Test-Fmk.ps1 (288 checks)
+powershell -STA -File .\tests\Test-FmkButtons.ps1        # 45 real-window checks
+powershell -Command "Invoke-Pester .\tests\FreeMixKit.Tests.ps1"   # 90 Pester checks
 ```
 
 `Compile.ps1` fails the build on: a source file that does not parse, an assignment to a read-only automatic variable, a `Category` with no `page_<Category>` in the XAML, a `%%Token%%` with no theme key, ill-formed XAML (e.g. a `--` inside a comment), a logo entry that is neither brand mark nor monogram, a `Logo = "X"` naming a missing asset, or a `Register-Module` pointing at a missing `$Modules` key. Output is CRLF, UTF-8 without BOM.

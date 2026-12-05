@@ -466,6 +466,25 @@ function Initialize-FmkUi {
         if ($sync.GlobalRiskHelpButton) {
             $sync.GlobalRiskHelpButton.Add_Click({ Show-FmkRiskHelp })
         }
+        # WinGet Upgrade runs from the Software page action bar, so it has no
+        # card and no dropdown: the mode is always discovery, and the graphical
+        # chooser opens by itself when that run ends (04-runspace.ps1). Added to
+        # RunButtons so the same busy lock that greys out the cards greys out
+        # this button; the selection count does not apply to it.
+        if ($sync.UpdatesButton) {
+            [void]$sync.RunButtons.Add($sync.UpdatesButton)
+            [void]$sync.UpdatesButton.Add_Click({
+                    $state = $global:sync
+                    if (-not $state) { return }
+                    # Uid carries the module key, exactly like a card's run button,
+                    # so the wiring test's "every RunButton targets a module" holds.
+                    $key = [string]$this.Uid
+                    if (-not $key) { return }
+                    $state["Selection_$key"] = 'List'
+                    Write-Log 'Requested: check for available updates' 'Muted'
+                    [void](Invoke-FmkModule -ActionKey $key -Sync $state)
+                })
+        }
         if ($sync.AboutButton) {
             $sync.AboutButton.Add_Click({ Set-FmkPage -Category 'About' -Sync $global:sync })
         }

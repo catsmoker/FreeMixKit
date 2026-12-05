@@ -52,12 +52,44 @@ Describe 'FreeMixKit library' {
         (($labels -join '|') -eq ($sorted -join '|')) | Should Be $true
     }
 
-    It 'keeps WinGet upgrade on the System page only' {
+    It 'keeps WinGet upgrade off every page because it is a header action' {
         $registrations = @(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Filter 'registry.ps1' -Recurse)
         $text = Get-Content -LiteralPath $registrations[0].FullName -Raw
         ([regex]::Matches($text, 'Register-Module "WingetUpgrade"').Count) | Should Be 1
-        ($ModuleMeta['WingetUpgrade'].Category) | Should Be 'System'
-        ($ModuleMeta['WingetUpgrade'].Group) | Should Be 'Software Updates'
+        # No Category = no page. The header button is the only way in.
+        ($ModuleMeta['WingetUpgrade'].Category) | Should Be 'Other'
+        (@(Get-FmkModuleKeys -Category 'Other').Count) | Should Be 1
+        foreach ($category in $FmkCategories) {
+            (@(Get-FmkModuleKeys -Category $category) -contains 'WingetUpgrade') | Should Be $false
+        }
+    }
+
+    It 'wires the Software action bar Updates button to the WinGet Upgrade module' {
+        $boot = Join-Path $root 'src/functions/07-boot.ps1'
+        $text = Get-Content -LiteralPath $boot -Raw
+        ($text -match 'UpdatesButton') | Should Be $true
+        ($text -match 'Invoke-FmkModule -ActionKey \$key') | Should Be $true
+
+        # It belongs in the Software page's action bar, next to Install Selected
+        # and Clear, not in the window header or a card.
+        $xaml = Get-Content -LiteralPath (Join-Path $root 'src/xaml/ui.xaml') -Raw
+        ([regex]::Matches($xaml, 'x:Name="UpdatesButton"').Count) | Should Be 1
+        $indexOf = $xaml.IndexOf('x:Name="UpdatesButton"')
+        ($indexOf -gt $xaml.IndexOf('x:Name="ClearSelectionButton"')) | Should Be $true
+        ($indexOf -lt $xaml.IndexOf('x:Name="SoftwareCount"')) | Should Be $true
+    }
+
+    It 'has a Personalization page that holds the cursor theme, not Software' {
+        ($FmkCategories -contains 'Personalization') | Should Be $true
+        ($FmkCategories.IndexOf('Software') -lt $FmkCategories.IndexOf('Personalization')) | Should Be $true
+
+        $xaml = Get-Content -LiteralPath (Join-Path $root 'src/xaml/ui.xaml') -Raw
+        ($xaml -match 'x:Name="page_Personalization"') | Should Be $true
+        ($xaml -match 'x:Name="cards_Personalization"') | Should Be $true
+
+        ($ModuleMeta['Dev_BibataCursor'].Category) | Should Be 'Personalization'
+        (Get-FmkModuleKeys -Category 'Personalization') | Should Be 'Dev_BibataCursor'
+        (@(Get-FmkModuleKeys -Category 'Software') -contains 'Dev_BibataCursor') | Should Be $false
     }
 
     It 'labels the external tools group accurately' {

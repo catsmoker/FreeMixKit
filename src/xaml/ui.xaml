@@ -1000,6 +1000,7 @@
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
               </Grid.ColumnDefinitions>
               <Button Grid.Column="0" x:Name="InstallSelectedButton"
@@ -1012,7 +1013,19 @@
                       Content="Clear"
                       Margin="8,0,0,0"
                       ToolTip="Deselect all applications"/>
-              <TextBlock Grid.Column="2" x:Name="SelectionStatus"
+              <!-- WinGet Upgrade is an action, not one of the installable apps:
+                   it updates what is already installed instead of offering
+                   something to select, so it sits here beside the queue rather
+                   than as a card that could be ticked. It has no Category in the
+                   registry, which is what keeps it off every page. -->
+              <Button Grid.Column="2" x:Name="UpdatesButton"
+                      Style="{DynamicResource GhostButton}"
+                      Content="Updates"
+                      Margin="8,0,0,0"
+                      Uid="WingetUpgrade"
+                      AutomationProperties.Name="Check for application updates"
+                      ToolTip="List available WinGet updates and install the ones you pick"/>
+              <TextBlock Grid.Column="3" x:Name="SelectionStatus"
                          Text="Click cards to select apps, then Install Selected."
                          Margin="12,0" FontSize="11"
                          Foreground="{DynamicResource FmkFgMuted}"
@@ -1069,6 +1082,30 @@
                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                         Padding="16,6,16,16">
             <StackPanel x:Name="cards_Activation"/>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- Personalization: appearance and look-and-feel of the system itself
+             (cursor themes today). It sits between Software and Activation
+             because its entries change how Windows looks, not what is
+             installed on top of it. -->
+        <Grid x:Name="page_Personalization" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <Border Grid.Row="0" BorderBrush="{DynamicResource FmkBorder}" BorderThickness="0,0,0,1" Padding="16,4">
+            <Grid>
+              <TextBlock Text="Personalization" Style="{DynamicResource PageTitle}"/>
+              <StackPanel x:Name="toolbar_Personalization" Orientation="Horizontal" HorizontalAlignment="Right"/>
+            </Grid>
+          </Border>
+          <!-- Plain properties, deliberately NOT Style=PageScroll: visibility is
+               toggled on the outer page_Personalization Grid instead. -->
+          <ScrollViewer Grid.Row="1" x:Name="scroll_Personalization"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        Padding="16,6,16,16">
+            <StackPanel x:Name="cards_Personalization"/>
           </ScrollViewer>
         </Grid>
 

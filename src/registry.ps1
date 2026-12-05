@@ -74,13 +74,12 @@ Register-Module "SystemReport" "System Report" "Collects the full hardware and W
     Logo        = "Tool_Report"
 }
 
-# Winget Upgrade lives on the System page as software maintenance. It was on
-# Utilities under the old "Windows Tweaks" group; keeping both would have been
-# two cards for one action.
+# WinGet Upgrade is a header action, not a card: it updates the applications
+# already installed rather than offering one to install, so it has no Category
+# and no page renders it. The registration stays because the header button uses
+# exactly this metadata (risk, verify hook, label) through Invoke-FmkModule.
 Register-Module "WingetUpgrade" "WinGet Upgrade" "Lists available WinGet updates and installs the ones you select." $Modules["WingetUpgrade"] "Low" @{
     RequiresNetwork = $true
-    Category        = "System"
-    Group           = "Software Updates"
     ActionLabel     = "Run"
     Logo            = "Tool_Windows"
     DropdownItems   = @(
@@ -301,8 +300,8 @@ Register-Module "Dev_FFmpeg" "FFmpeg" "Command-line audio and video toolkit." $M
 
 Register-Module "Dev_BibataCursor" "Bibata Cursor" "Bibata cursor theme." $Modules["Dev_BibataCursor"] "Low" @{
     RequiresNetwork = $true
-    Category        = "Software"
-    Group           = "Development"
+    Category        = "Personalization"
+    Group           = "Appearance"
     ActionLabel     = "Install"
     Logo            = "Dev_BibataCursor"
     RiskReason      = "Third-party cursor theme installed via INF; reversible."
@@ -611,8 +610,8 @@ Register-Module "MSGameBarFix" "ms-gamebar-fix" "Downloads and runs the Game Bar
     RiskReviewed    = "2026-10-16"
 }
 
-# Moved from Utilities: WinGet upgrade is system maintenance, not a
-# third-party utility, so it now sits under System > Software Updates.
+# Moved from Utilities: WinUtil is a third-party utility you launch, so it sits
+# under Utilities > Third-Party Utilities with OptimizerDuck and Winhance.
 Register-Module "WinUtil" "WinUtil" "Launches Chris Titus Tech's Windows Utility." $Modules["WinUtil"] "Low" @{
     RequiresNetwork = $true
     Category        = "Utilities"

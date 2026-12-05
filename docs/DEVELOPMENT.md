@@ -43,6 +43,25 @@ src/
    also needs `ConfirmMessage`.
 5. Run `.\Compile.ps1 -Tests` — rebuilds `w.ps1` and runs the full suite.
 
+## Adding a page
+
+A sidebar page needs three things, and `Compile.ps1` fails the build if the first
+two disagree:
+
+1. `Category = "<Name>"` on at least one registration in `src/registry.ps1`.
+2. A `page_<Name>` Grid in `src/xaml/ui.xaml`, holding `toolbar_<Name>` (a
+   StackPanel `New-FmkViewControls` fills with the List/Grid toggle) and a plain
+   `ScrollViewer x:Name="scroll_<Name>"` around `cards_<Name>`. Never give that
+   scroller `Style="PageScroll"`: visibility is toggled on the outer page, and
+   the style's `Visibility=Collapsed` would hide the cards for good.
+3. `<Name>` in `$FmkCategories` (`src/functions/06-cards.ps1`) — that one list is
+   the sidebar order, and `Compile.ps1` cannot check it.
+
+A card that should be reachable without a page (an action, like the WinGet
+updater) simply has no `Category`: the registry defaults it to `Other`, which no
+page renders, and the action bar button calls `Invoke-FmkModule` with the key in
+its `Uid` just like a card's run button.
+
 ## Task results
 
 Modules do not decide success by returning: they either throw (failure) or

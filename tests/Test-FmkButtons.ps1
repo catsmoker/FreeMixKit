@@ -467,6 +467,10 @@ function Run-FmkButtonTests {
         IAS            = 'Canceled'
         GenP           = 'Canceled'
         Monkrus        = 'Canceled'
+        # Clear FreeMixKit Cache also asks first, so a cancelled confirm is the
+        # correct result here; without this entry the check read the empty
+        # result of a cancelled dialog as a wiring failure.
+        ClearCache     = 'Canceled'
     }
     foreach ($category in @('System', 'Utilities', 'Activation', 'About')) {
         foreach ($section in $sync.CardSections[$category]) {

@@ -34,10 +34,10 @@
 # variables outright.
 
 # Sidebar order. Utilities leads because its fixes are the everyday actions;
-# System maintenance follows, then the install catalogue. Each name must match
-# a Category in registry.ps1 and a "page_<name>" element in ui.xaml;
-# Compile.ps1 enforces this.
-$FmkCategories = @('Utilities', 'System', 'Software', 'Activation', 'About')
+# System maintenance follows, then the install catalogue, then the appearance
+# page. Each name must match a Category in registry.ps1 and a "page_<name>"
+# element in ui.xaml; Compile.ps1 enforces this.
+$FmkCategories = @('Utilities', 'System', 'Software', 'Personalization', 'Activation', 'About')
 
 # Every card page supports List (compact rows, default) and Grid (logo tiles).
 # The choice is per page and persists in ui-state.json. Software's tiles are
