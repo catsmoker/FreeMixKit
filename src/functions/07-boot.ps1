@@ -328,8 +328,10 @@ function Initialize-FmkUi {
 
     # Saved preferences are read BEFORE the XAML is themed, so the very first
     # paint is already in the user's theme (no flash, no second parse).
+    # Default is System (shown as "Auto" in the header); a saved choice or the
+    # -Theme parameter overrides it.
     $state = Get-FmkUiState
-    $themeChoice = 'Dark'
+    $themeChoice = 'System'
     if ($state['theme'] -and ($FmkThemeChoices -contains $state['theme'])) { $themeChoice = [string]$state['theme'] }
     elseif ($Theme -and ($FmkThemeChoices -contains $Theme)) { $themeChoice = $Theme }
     $resolvedTheme = Resolve-FmkTheme -Name $themeChoice

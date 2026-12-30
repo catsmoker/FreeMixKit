@@ -130,6 +130,11 @@ Describe 'FreeMixKit library' {
         ($bootText -match 'ClientAreaAnimation') | Should Be $false
     }
 
+    It 'defaults the theme to System (Auto)' {
+        $bootText = Get-Content -LiteralPath (Join-Path $root 'src\functions\07-boot.ps1') -Raw
+        ($bootText -match "(?m)^\s*\`$themeChoice = 'System'\s*$") | Should Be $true
+    }
+
     It 'persists layout and sort choices' {
         $DataRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('fmk-pester-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
