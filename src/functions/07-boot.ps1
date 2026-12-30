@@ -87,8 +87,8 @@ function New-FmkSyncState {
     $sync.Theme = $null
     $sync.EffectiveTheme = $null
     $sync.IsLightTheme = $false
-    # Presentation preferences: playful lines + the fader animation. Defaults to
-    # the Windows animation setting and is persisted in ui-state.json.
+    # Presentation preferences: playful lines + the fader animation. On by
+    # default for every run; an explicit toggle is persisted in ui-state.json.
     $sync.MotionEnabled = $true
     $sync.PlayfulIndex = 0
     $sync.PendingPlayful = ''
@@ -356,11 +356,9 @@ function Initialize-FmkUi {
     $sync.Theme = $themeChoice
     $sync.EffectiveTheme = $resolvedTheme
     $sync.IsLightTheme = ($resolvedTheme -eq 'Light')
-    # Motion defaults to the Windows animation setting; an explicit user choice
-    # in ui-state.json wins.
-    $motionDefault = $true
-    try { $motionDefault = [bool][System.Windows.SystemParameters]::ClientAreaAnimation } catch { $motionDefault = $true }
-    $motion = $motionDefault
+    # FX is on by default; an explicit user choice in ui-state.json wins for
+    # the current run.
+    $motion = $true
     if ($null -ne $state['motion']) { $motion = [bool]$state['motion'] }
 
     # Taskbar surface for progress and end-state overlays. Created explicitly so

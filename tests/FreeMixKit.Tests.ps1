@@ -124,6 +124,12 @@ Describe 'FreeMixKit library' {
         ($moduleText -match "Remove-Item\s+['""][A-Za-z]:\\\\?['""]") | Should Be $false
     }
 
+    It 'turns FX on by default instead of following the Windows animation setting' {
+        $bootText = Get-Content -LiteralPath (Join-Path $root 'src\functions\07-boot.ps1') -Raw
+        ($bootText -match '(?m)^\s*\$motion = \$true\s*$') | Should Be $true
+        ($bootText -match 'ClientAreaAnimation') | Should Be $false
+    }
+
     It 'persists layout and sort choices' {
         $DataRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('fmk-pester-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
