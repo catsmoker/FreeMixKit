@@ -276,7 +276,7 @@ Describe 'FreeMixKit cache' {
     }
 
     It 'rejects paths outside a root' {
-        (Test-FmkPathInside -Path (Join-Path $env:TEMP 'other\file.txt') -Root $DataTemp) | Should Be $false
+        (Test-FmkPathInside -Path (Join-Path (Split-Path -Parent $DataRoot) 'other\file.txt') -Root $DataTemp) | Should Be $false
         (Test-FmkPathInside -Path (Join-Path $DataTemp 'x.txt') -Root $DataTemp) | Should Be $true
         # A sibling whose name starts with the root name is not inside it.
         (Test-FmkPathInside -Path ($DataTemp + '2\x.txt') -Root $DataTemp) | Should Be $false
@@ -287,6 +287,17 @@ Describe 'FreeMixKit cache' {
         try {
             $global:sync = @{ Busy = $true; QueueRunning = $false }
             (Clear-FmkCache).BlockedByTask | Should Be $true
+            $global:sync = @{ Busy = $true; BusyLabel = $ModuleMeta['ClearCache'].Label; QueueRunning = $true }
+            (Clear-FmkCache).BlockedByTask | Should Be $true
+        }
+        finally { $global:sync = $saved }
+    }
+
+    It 'lets the cache card clear while it owns the busy flag' {
+        $saved = $global:sync
+        try {
+            $global:sync = @{ Busy = $true; BusyLabel = $ModuleMeta['ClearCache'].Label; QueueRunning = $false }
+            (Clear-FmkCache -DryRun).BlockedByTask | Should Be $false
         }
         finally { $global:sync = $saved }
     }
@@ -706,7 +717,7 @@ Describe 'Remote logos and cache' {
 
     It 'keeps the cache out of the repository' {
         $dir = Get-FmkLogoCacheDir
-        ($dir -like '*FreeMixKit*') | Should Be $true
+        ($dir -like '*Remix_*') | Should Be $true
         ($dir -notlike '*freemixkit*\.git*') | Should Be $true
         # The cache is inside the app's own state root, never the project folder.
         ($dir.StartsWith($DataRoot, [StringComparison]::OrdinalIgnoreCase)) | Should Be $true

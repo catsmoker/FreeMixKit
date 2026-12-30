@@ -687,15 +687,15 @@ Register-Module "AddShortcut" "Add Shortcut" "Creates a shortcut for this script
 }
 
 # FreeMixKit's own housekeeping. Kept on About rather than System because it
-# touches nothing outside the app's own %TEMP% cache, and it is the card a user
-# reaches for when the tool has filled their disk. DetailProvider is read by the
-# card builders: it appends the live cache size and is refreshed whenever the
-# page is shown and after every module run.
+# touches nothing outside the app's own ephemeral workspace, and it is the card
+# a user reaches for to clear downloads and scratch files without waiting for
+# exit. DetailProvider is read by the card builders: it appends the live cache
+# size and is refreshed whenever the page is shown and after every module run.
 Register-Module "ClearCache" "Clear FreeMixKit Cache" "Removes temporary downloads and cached files created by FreeMixKit to reclaim disk space." $Modules["ClearCache"] "None" @{
     Category       = "About"
     Group          = "Maintenance"
     ActionLabel    = "Clear"
     Logo           = "Tool_Cache"
     DetailProvider = { Get-FmkCacheSummary }
-    ConfirmMessage = "Clearing the FreeMixKit cache will remove temporarily downloaded files and resources.`nSome tasks may take longer the next time you run them because FreeMixKit will need to download these files again. Your settings and installed applications will not be affected.`n`nLogs in $DataLogs are kept. Clearing is refused while a task is running."
+    ConfirmMessage = "Clearing the FreeMixKit cache will remove temporarily downloaded files and resources.`nSome tasks may take longer the next time you run them because FreeMixKit will need to download these files again. Your settings and installed applications will not be affected.`n`nLogs in $DataLogs stay until FreeMixKit exits. Clearing is refused while a task is running."
 }

@@ -16,7 +16,7 @@ call, and no asset without a recorded source.
 | Shapes | share one authoring coordinate system; union bounds become a clipped `Canvas` inside a `Viewbox` |
 | Contrast | a brand colour that is too close to the card surface falls back to the theme foreground (`Test-FmkLowContrast`) |
 | Fallback | a missing/corrupt entry renders the label's initials on a neutral tile; the grid never depends on any single asset |
-| Cache | `%TEMP%\FreeMixKit\logos\<id>.<ext>`, outside the repository; cleared by the About cache card and refilled on demand |
+| Cache | `%TEMP%\Remix_<PID>_<id>\logos\<id>.<ext>`, inside the ephemeral workspace and outside the repository; cleared by the About cache card or on exit and refilled on demand |
 | Offline | vector marks always draw; a cached remote mark draws from disk; an uncached one keeps its monogram and retries next run |
 | Regeneration | `tools/New-FmkAssets.ps1` rebuilds the window ICO from the master mark. Marks are edited as path data in `src/assets/logos.ps1`. |
 
@@ -40,11 +40,13 @@ repository, so each one is named by URL in `src/assets/remote.ps1`:
 | IDM | `internetdownloadmanager.com/favicon.ico` | ico | none |
 | XNA Framework | Wikimedia Commons render of the Microsoft XNA mark | png | cropped to the X |
 
-Behaviour: the first run downloads them in the background while the window is
-already on screen, validates the bytes (magic number, size), and writes them to
-`%TEMP%\FreeMixKit\logos`. Later runs read from disk, online or not. A failure
-leaves the neutral monogram in place and is retried on the next run; a damaged
-cache file is deleted so it can be replaced. Nothing downloaded is ever executed.
+Behaviour: on each run the missing marks are downloaded in the background while
+the window is already on screen, the bytes are validated (magic number, size),
+and they are written to the ephemeral workspace's `logos` folder
+(`%TEMP%\Remix_<PID>_<id>\logos`), which is removed on exit. Within the run,
+later redraws read from disk, online or not. A failure leaves the neutral
+monogram in place and is retried on the next run; a damaged cache file is
+deleted so it can be replaced. Nothing downloaded is ever executed.
 
 ## Application branding
 

@@ -13,8 +13,15 @@ function Get-FmkCleanupTarget {
         are dropped silently: a missing CrashDumps folder is normal, not an
         error worth reporting.
     #>
+    # The process TEMP variable is redirected into the ephemeral workspace
+    # while FreeMixKit runs. Clean System is a user-facing action on the real
+    # user temp folder, so use the original path saved at startup.
+    $userTemp = [string](Get-FmkGlobal -Name 'RemixOriginalTemp' -Default '')
+    if (-not $userTemp) { $userTemp = [string]$env:REMIX_ORIGINAL_TEMP }
+    if (-not $userTemp) { $userTemp = $env:TEMP }
+
     $targets = @(
-        @{ Name = 'User temporary files'; Path = $env:TEMP }
+        @{ Name = 'User temporary files'; Path = $userTemp }
         @{ Name = 'Windows temporary files'; Path = (Join-Path $env:SystemRoot 'Temp') }
         @{ Name = 'Windows Error Reporting'; Path = (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER\ReportArchive') }
         @{ Name = 'Windows Error Reporting (queue)'; Path = (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER\ReportQueue') }
@@ -33,9 +40,9 @@ function Get-FmkCleanupTarget {
 # length from the directory entry, and the file is removed straight away, so no
 # path is visited twice and no giant object graph is built.
 #
-# Safety is unchanged: reparse points are never followed, FreeMixKit's own state
-# folder is never touched, and anything that cannot be deleted is counted with
-# the reason instead of aborting the run.
+# Safety is unchanged: reparse points are never followed, FreeMixKit's own
+# workspace is never touched, and anything that cannot be deleted is counted
+# with the reason instead of aborting the run.
 # ------------------------------------------------------------------------------
 function New-FmkCleanupTally {
     param([string]$Name)
@@ -610,6 +617,16 @@ $Modules["ClearCache"] = {
         return
     }
 
+    # Count cached marks before the clear so the log reports what was removed.
+    $logoCount = 0
+    try {
+        $logoDir = Get-FmkLogoCacheDir
+        if ($logoDir -and (Test-Path -LiteralPath $logoDir)) {
+            $logoCount = @(Get-ChildItem -LiteralPath $logoDir -File -ErrorAction SilentlyContinue).Count
+        }
+    }
+    catch { }
+
     $result = Clear-FmkCache
     if ($result.BlockedByTask) {
         throw [System.InvalidOperationException]::new('A task started while the cache card was open; nothing was deleted.')
@@ -630,18 +647,8 @@ $Modules["ClearCache"] = {
         throw [System.InvalidOperationException]::new("Cache cleanup deleted nothing$tail.")
     }
 
-    # Cached marks are part of the cache: forget the decoded copies and rebuild
-    # the visible page so the tiles fall back to their monograms, which is
-    # exactly how they look on a first run. The prefetch pass in boot then
-    # fetches them again.
-    $logoCount = 0
-    try {
-        $logoDir = Get-FmkLogoCacheDir
-        if ($logoDir -and (Test-Path -LiteralPath $logoDir)) {
-            $logoCount = @(Get-ChildItem -LiteralPath $logoDir -File -ErrorAction SilentlyContinue).Count
-        }
-    }
-    catch { }
+    # Cached marks are part of the cache: forget the decoded copies so the next
+    # tile rebuild falls back to the monogram and refetches on demand.
     Reset-FmkLogoMemory
     if ($logoCount -gt 0) {
         Write-Log "Logo cache cleared ($logoCount mark(s)); they are downloaded again when the window next needs them." "Info"

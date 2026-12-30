@@ -51,49 +51,8 @@ $MSGameBarFixScriptUrl = "https://raw.githubusercontent.com/ajw0/ms-gamebar-fix/
 $WinUtilLatestScriptUrl = "https://christitus.com/win"
 $WinUtilLegacyWindows10ScriptUrl = "https://github.com/ChrisTitusTech/winutil/releases/download/25.10.06/Winutil.ps1"
 $AppVersion = "9"
-# State lives under the user's temp folder rather than a bespoke folder at
-# the root of the system drive: none of it (scratch copies, session log,
-# download cache) needs to survive a Windows clean-up, and creating
-# C:\<name> is intrusive. GetTempPath honours TEMP, so the location stays
-# redirectable without touching this script.
-$DataRoot = Join-Path ([System.IO.Path]::GetTempPath()) "FreeMixKit"
-$DataTemp = Join-Path $DataRoot "temp"
-$DataLogs = Join-Path $DataRoot "logs"
-$DataDownloads = Join-Path $DataRoot "downloads"
-$SessionLogPath = Join-Path $DataLogs "FreeMixKit_Session.log"
-
-# Cleared up front so every `if ($global:sync ...)` guard in the UI code has a
-# defined value to test. Library mode leaves it null for good.
-$global:sync = $null
-
-foreach ($p in @($DataRoot, $DataTemp, $DataLogs, $DataDownloads)) {
-    if (-not (Test-Path $p)) { New-Item -ItemType Directory -Path $p | Out-Null }
-}
-
-# Deliberately NOT -Force. Library mode runs again for every module, and -Force
-# would truncate the live session log each time.
-if (-not (Test-Path -LiteralPath $SessionLogPath)) {
-    New-Item -ItemType File -Path $SessionLogPath | Out-Null
-}
-else {
-    # Rotate once past 2 MB, keeping a single previous file. The log is
-    # append-only by design, so without this it grows for as long as the folder
-    # survives. Library mode re-runs this on every module, hence the cheap
-    # length check first.
-    try {
-        if ((Get-Item -LiteralPath $SessionLogPath -ErrorAction Stop).Length -gt 2MB) {
-            Move-Item -LiteralPath $SessionLogPath -Destination "$SessionLogPath.1" -Force -ErrorAction Stop
-            New-Item -ItemType File -Path $SessionLogPath | Out-Null
-            Write-Host "Session log rotated to $SessionLogPath.1" -ForegroundColor DarkGray
-        }
-    }
-    catch { }
-}
-
-$dataItem = Get-Item $DataRoot -Force
-if (-not ($dataItem.Attributes -band [IO.FileAttributes]::Hidden)) {
-    $dataItem.Attributes = $dataItem.Attributes -bor [IO.FileAttributes]::Hidden
-}
+# State, downloads, logs and scratch files live in one ephemeral workspace
+# created after the relaunch (section 1c below) and removed on exit.
 
 # ==============================================================================
 # 1b. RELAUNCH (ELEVATION + STA)
@@ -175,7 +134,225 @@ if (-not $FmkLibraryMode) {
 }
 
 # ==============================================================================
-# 1c. STRICT MODE
+# 1c. EPHEMERAL WORKSPACE (ZERO-FOOTPRINT)
+# ==============================================================================
+# Everything this run writes -- downloads, scratch scripts, cached marks, logs
+# and UI state -- lives inside one workspace under %TEMP%, named
+# Remix_<PID>_<guid8>. It is created here (after the relaunch, so the elevated
+# child never inherits a workspace the parent is about to delete) and removed
+# on exit. Process TEMP/TMP are redirected into it for the duration so external
+# tools (winget, curl, git, installers) cannot leave scratch files in the real
+# user temp folder either.
+$RemixWorkspace = $null
+$existingRemixWorkspace = $env:REMIX_WORKSPACE
+if ($FmkLibraryMode -and $existingRemixWorkspace -and
+    (Test-Path -LiteralPath $existingRemixWorkspace -PathType Container) -and
+    ((Split-Path -Leaf $existingRemixWorkspace) -like 'Remix_*')) {
+    # A background runspace or a second library-mode load in the same process
+    # reuses the workspace its owner created.
+    $RemixWorkspace = $existingRemixWorkspace
+    $remixWorkspaceCreated = $false
+}
+else {
+    $remixTempBase = $env:TEMP
+    if (-not $remixTempBase) { $remixTempBase = [System.IO.Path]::GetTempPath() }
+    $RemixWorkspace = Join-Path -Path $remixTempBase -ChildPath ("Remix_" + $PID + "_" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+    $remixWorkspaceCreated = $true
+}
+
+if ($remixWorkspaceCreated) {
+    $global:RemixOriginalTemp = $env:TEMP
+    $global:RemixOriginalTmp = $env:TMP
+    $global:RemixCleanupDone = $false
+    $global:RemixExitHandlerRegistered = $false
+    # Shared with background runspaces through the process environment: each
+    # runspace has its own session state, so globals set here are not visible
+    # there, and TEMP/TMP are already redirected by the time one starts.
+    $env:REMIX_ORIGINAL_TEMP = [string]$global:RemixOriginalTemp
+    $env:REMIX_ORIGINAL_TMP = [string]$global:RemixOriginalTmp
+}
+else {
+    $global:RemixOriginalTemp = $env:REMIX_ORIGINAL_TEMP
+    $global:RemixOriginalTmp = $env:REMIX_ORIGINAL_TMP
+}
+
+$global:RemixWorkspace = $RemixWorkspace
+$global:sync = $null
+$env:REMIX_WORKSPACE = $RemixWorkspace
+
+$DataRoot = $RemixWorkspace
+$DataTemp = Join-Path $DataRoot "temp"
+$DataLogs = Join-Path $DataRoot "logs"
+$DataDownloads = Join-Path $DataRoot "downloads"
+$SessionLogPath = Join-Path $DataLogs "FreeMixKit_Session.log"
+
+foreach ($p in @($DataRoot, $DataTemp, $DataLogs, $DataDownloads)) {
+    if (-not (Test-Path -LiteralPath $p)) {
+        New-Item -ItemType Directory -Path $p -Force | Out-Null
+    }
+}
+
+# Redirect the process temp variables into the workspace so child processes do
+# not drop scratch files elsewhere. The original values are restored on cleanup.
+$env:TEMP = $DataTemp
+$env:TMP = $DataTemp
+
+# Deliberately NOT -Force. Library mode runs again for every module, and -Force
+# would truncate the live session log each time.
+if (-not (Test-Path -LiteralPath $SessionLogPath)) {
+    New-Item -ItemType File -Path $SessionLogPath -Force | Out-Null
+}
+else {
+    # Rotate once past 2 MB, keeping a single previous file. The log is
+    # append-only by design, so without this it grows for as long as the
+    # workspace is reused by library mode in the same session.
+    try {
+        if ((Get-Item -LiteralPath $SessionLogPath -ErrorAction Stop).Length -gt 2MB) {
+            Move-Item -LiteralPath $SessionLogPath -Destination "$SessionLogPath.1" -Force -ErrorAction Stop
+            New-Item -ItemType File -Path $SessionLogPath | Out-Null
+            Write-Host "Session log rotated to $SessionLogPath.1" -ForegroundColor DarkGray
+        }
+    }
+    catch { }
+}
+
+try {
+    $dataItem = Get-Item -LiteralPath $DataRoot -Force -ErrorAction Stop
+    if (-not ($dataItem.Attributes -band [IO.FileAttributes]::Hidden)) {
+        $dataItem.Attributes = $dataItem.Attributes -bor [IO.FileAttributes]::Hidden
+    }
+}
+catch { }
+
+function global:Get-RemixTempPath {
+    <#
+        Returns a path inside the managed workspace temp folder. Every scratch
+        file written by FreeMixKit or by a tool it launches goes through here
+        (or one of the $Data* roots), never the real user temp folder.
+    #>
+    param([Parameter(Mandatory)][string]$SubPath)
+
+    $base = $global:RemixWorkspace
+    if (-not $base) { $base = $DataRoot }
+    if (-not $base) {
+        $rootTemp = $env:TEMP
+        if (-not $rootTemp) { $rootTemp = [System.IO.Path]::GetTempPath() }
+        $base = Join-Path $rootTemp ("Remix_" + $PID + "_temp")
+    }
+    $tempRoot = Join-Path $base 'temp'
+    if (-not (Test-Path -LiteralPath $tempRoot)) {
+        try { [void](New-Item -ItemType Directory -Force -Path $tempRoot -ErrorAction Stop) } catch { }
+    }
+    return (Join-Path $tempRoot $SubPath)
+}
+
+function global:Invoke-RemixCleanup {
+    <#
+        Fail-safe teardown. Idempotent: safe to call from the finally block and
+        from the PowerShell.Exiting backup handler. Disposes anything that may
+        still hold a file inside the workspace, lets finalizers run, restores
+        TEMP/TMP, then removes the whole workspace.
+    #>
+    $RemixWorkspace = $null
+    try { $RemixWorkspace = Get-Variable -Name RemixWorkspace -Scope Global -ValueOnly -ErrorAction SilentlyContinue } catch { }
+    if (-not $RemixWorkspace) { return }
+    $cleanupDone = $false
+    try { $cleanupDone = [bool](Get-Variable -Name RemixCleanupDone -Scope Global -ValueOnly -ErrorAction SilentlyContinue) } catch { }
+    if ($cleanupDone) { return }
+    $global:RemixCleanupDone = $true
+
+    # Stop and dispose background UI work that could still hold files open.
+    try {
+        if (Get-Command Stop-FmkLogoPrefetch -ErrorAction SilentlyContinue) { Stop-FmkLogoPrefetch }
+    }
+    catch { }
+    try {
+        $activePs = Get-Variable -Name FmkActivePowerShell -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+        if ($activePs) { try { $activePs.Dispose() } catch { } }
+    }
+    catch { }
+    try {
+        $activeRs = Get-Variable -Name FmkActiveRunspace -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+        if ($activeRs) {
+            try { $activeRs.Close() } catch { }
+            try { $activeRs.Dispose() } catch { }
+        }
+    }
+    catch { }
+    try {
+        $global:FmkActivePowerShell = $null
+        $global:FmkActiveRunspace = $null
+        $global:FmkActiveHandle = $null
+    }
+    catch { }
+
+    # Best effort: stop any process running from a downloaded executable inside
+    # the workspace so its file lock is released before the folder is removed.
+    try {
+        foreach ($proc in @(Get-Process -ErrorAction SilentlyContinue)) {
+            try {
+                $exePath = [string]$proc.Path
+                if ($exePath -and $exePath.StartsWith($RemixWorkspace, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    try { $proc.Kill() } catch { }
+                }
+            }
+            catch { }
+        }
+    }
+    catch { }
+
+    $global:sync = $null
+
+    # Let managed wrappers and file streams release their handles.
+    try { [System.GC]::Collect() } catch { }
+    try { [System.GC]::WaitForPendingFinalizers() } catch { }
+    try { [System.GC]::Collect() } catch { }
+
+    # Restore the caller's process environment before the workspace disappears.
+    try {
+        $originalTemp = Get-Variable -Name RemixOriginalTemp -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+        if ($null -ne $originalTemp) { $env:TEMP = [string]$originalTemp }
+    }
+    catch { }
+    try {
+        $originalTmp = Get-Variable -Name RemixOriginalTmp -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+        if ($null -ne $originalTmp) { $env:TMP = [string]$originalTmp }
+    }
+    catch { }
+    try {
+        if ($env:REMIX_WORKSPACE -eq $RemixWorkspace) {
+            Remove-Item -Path Env:REMIX_WORKSPACE -Force -ErrorAction SilentlyContinue
+        }
+    }
+    catch { }
+    try { Remove-Item -Path Env:REMIX_ORIGINAL_TEMP -Force -ErrorAction SilentlyContinue } catch { }
+    try { Remove-Item -Path Env:REMIX_ORIGINAL_TMP -Force -ErrorAction SilentlyContinue } catch { }
+
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        if (-not (Test-Path -LiteralPath $RemixWorkspace)) { break }
+        Remove-Item -Path $RemixWorkspace -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $RemixWorkspace) { Start-Sleep -Milliseconds 120 }
+    }
+    $global:RemixWorkspace = $null
+}
+
+# Register the process-exit fallback once for the session that owns the
+# workspace. Background runspaces reuse an existing workspace and must not
+# register (they do not own its lifetime).
+if ($remixWorkspaceCreated -and -not $global:RemixExitHandlerRegistered) {
+    $global:RemixExitHandlerRegistered = $true
+    try {
+        Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action {
+            try { Invoke-RemixCleanup } catch { }
+        } | Out-Null
+    }
+    catch { }
+}
+
+try {
+
+# ==============================================================================
+# 1d. STRICT MODE
 # ==============================================================================
 # Version 1.0, not Latest. Latest (2.0+) throws on property access against a
 # missing key or a $null, and the UI code is full of legitimate ones:
@@ -293,4 +470,12 @@ if (-not $FmkLibraryMode) {
         Exit 1
     }
 
+}
+
+}
+finally {
+    # Library mode is dot-sourced into a host process or a background runspace
+    # that does not own the workspace lifetime; the process-exit handler covers
+    # standalone library loads. The normal entry point removes everything here.
+    if (-not $FmkLibraryMode) { Invoke-RemixCleanup }
 }

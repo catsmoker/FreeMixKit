@@ -19,7 +19,8 @@ function Get-FmkLibraryPath {
     <#
         A path to a copy of this script that a runspace can dot-source.
         Running from a file we already have one; running from `irm | iex` we do
-        not, so fetch a copy into the temp dir (that is what $ScriptUrl is for).
+        not, so fetch a copy into the ephemeral workspace temp dir (that is what
+        $ScriptUrl is for).
 
         The temp copy MUST be refreshed when it belongs to a different build.
         It used to be downloaded only when missing, which pinned the very first
@@ -204,7 +205,12 @@ function Invoke-FmkRunspace {
                 return Invoke-ModuleAction -ActionKey $ActionKey -SkipConfirm:$SkipConfirm
             }).AddArgument($Sync).AddArgument($libPath).AddArgument($ActionKey).AddArgument($SkipConfirm)
 
+        # Exposed so Invoke-RemixCleanup can dispose a still-running module if
+        # the window closes mid-task.
+        $global:FmkActivePowerShell = $ps
+        $global:FmkActiveRunspace = $rs
         $handle = $ps.BeginInvoke()
+        $global:FmkActiveHandle = $handle
 
         # Keep the window alive while the module runs. Without this the UI
         # thread would sit inside EndInvoke: no repaint, no log lines, and the
@@ -266,6 +272,9 @@ function Invoke-FmkRunspace {
             $rs.Close()
             $rs.Dispose()
         }
+        $global:FmkActivePowerShell = $null
+        $global:FmkActiveRunspace = $null
+        $global:FmkActiveHandle = $null
     }
 }
 

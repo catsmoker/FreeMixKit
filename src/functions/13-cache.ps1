@@ -1,19 +1,19 @@
 # ==============================================================================
 # APPLICATION CACHE
 # ==============================================================================
-# FreeMixKit owns three locations, all under %TEMP%\FreeMixKit (see the setup
-# block in src/w.template.ps1):
+# FreeMixKit owns three locations inside its ephemeral workspace under %TEMP%
+# (see the setup block in src/w.template.ps1):
 #
 #   temp/       scratch copies, generated helper scripts (Run-SpotX.ps1 and
 #               friends), the runspace bootstrap copy and the materialized icon
 #   downloads/  installers, archives and portable tools fetched by modules
 #               (Vesktop setup, KVRT, CRU, GenP builds, ...)
-#   logs/       retained session log and exported results
+#   logs/       session log and exported results
 #
-# "Cache" means temp/ and downloads/: everything there is either reproducible
-# from its source or re-downloaded on demand. logs/ is deliberately NOT cache:
-# the session log and the CSV result export are the user's records, and the
-# About card says so.
+# "Cache" means temp/, downloads/ and logos/: everything there is either
+# reproducible from its source or re-downloaded on demand. logs/ is
+# deliberately NOT cache while the session runs; the whole workspace is
+# removed on exit anyway.
 #
 # Safety rules enforced below, not just promised:
 #   * only files that resolve inside temp/ or downloads/ are ever touched;
@@ -28,10 +28,10 @@
 #     executing from downloads/.
 #
 # Nothing here touches the Windows TEMP directory itself or any path outside
-# FreeMixKit's own state root.
+# the managed workspace root.
 
 function Get-FmkCacheRoots {
-    <# The two cache directories that actually exist, fully resolved. #>
+    <# The cache directories that actually exist, fully resolved. #>
     $roots = @()
     if (-not $DataRoot) { return $roots }
     $rootFull = $null
@@ -151,18 +151,31 @@ function Clear-FmkCache {
         Roots           = @()
     }
 
-    # Refuse while a task is running: a module may be executing a binary from
-    # downloads/ right now, and pulling it out from under that process is not a
-    # cleanup, it is a crash.
+    # Refuse while another task is running: a module may be executing a binary
+    # from downloads/ right now, and pulling it out from under that process is
+    # not a cleanup, it is a crash. The Clear Cache module itself runs with
+    # $sync.Busy set by the dispatcher (BusyLabel carries its own label), so
+    # that one active task is allowed through; anything else still blocks.
     $sync = $null
     if ($global:sync) { $sync = $global:sync }
     if ($sync) {
         $busy = $false
         try { $busy = [bool]$sync.Busy -or [bool]$sync.QueueRunning } catch { $busy = $false }
         if ($busy) {
-            $result.BlockedByTask = $true
-            [void]$result.Skipped.Add('A task is running; cache clearing was skipped so running files are not removed.')
-            return $result
+            $ownTask = $false
+            try {
+                $ownLabel = [string](Get-ModuleMetaValue -ActionKey 'ClearCache' -Name 'Label' -DefaultValue '')
+                $busyLabel = [string]$sync.BusyLabel
+                if (-not [bool]$sync.QueueRunning -and $ownLabel -and $busyLabel -eq $ownLabel) {
+                    $ownTask = $true
+                }
+            }
+            catch { $ownTask = $false }
+            if (-not $ownTask) {
+                $result.BlockedByTask = $true
+                [void]$result.Skipped.Add('A task is running; cache clearing was skipped so running files are not removed.')
+                return $result
+            }
         }
     }
 

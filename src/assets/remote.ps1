@@ -3,9 +3,9 @@
 # ==============================================================================
 # Official marks that exist only as raster art. They are not stored in the
 # repository: each entry names the publisher's own stable URL, and the app
-# downloads it once into %TEMP%\FreeMixKit\logos, where it stays available
-# offline. Nothing here is a search-engine thumbnail, a hotlink farm or a
-# temporary link.
+# downloads it on demand into the ephemeral workspace's logos folder for the
+# rest of the session. Nothing here is a search-engine thumbnail, a hotlink
+# farm or a temporary link.
 #
 # Fields:
 #   Url      HTTPS source. Must answer with an image, not an HTML page.

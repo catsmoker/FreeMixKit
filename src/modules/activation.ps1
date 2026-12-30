@@ -36,7 +36,7 @@ $Modules["MAS"] = {
     Write-Log "MAS: Trying fallback 2 (Azure DevOps - MAS_AIO.cmd)..." "Info"
     try {
         $url = 'https://dev.azure.com/massgrave/Microsoft-Activation-Scripts/_apis/git/repositories/Microsoft-Activation-Scripts/items?path=/MAS/All-In-One-Version-KL/MAS_AIO.cmd&download=true'
-        $tempCmd = "$env:TEMP\MAS_AIO_$([Guid]::NewGuid()).cmd"
+        $tempCmd = Get-RemixTempPath -SubPath "MAS_AIO_$([Guid]::NewGuid()).cmd"
         Invoke-RestMethod $url -OutFile $tempCmd -UseBasicParsing -ErrorAction Stop
         if (-not (Test-Path -LiteralPath $tempCmd)) { throw "MAS_AIO.cmd was not downloaded." }
         Start-Process -FilePath $tempCmd -ArgumentList '-el' -Wait -Verb RunAs

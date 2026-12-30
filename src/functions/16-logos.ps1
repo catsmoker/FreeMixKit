@@ -2,18 +2,18 @@
 # REMOTE MARKS AND THE LOGO CACHE
 # ==============================================================================
 # A mark whose authentic form is raster art is not committed to the repository.
-# It is downloaded once from the publisher's own URL (src/assets/remote.ps1)
-# into %TEMP%\FreeMixKit\logos, and drawn from there on every later run, online
-# or not.
+# It is downloaded on demand from the publisher's own URL (src/assets/remote.ps1)
+# into the ephemeral workspace's logos folder, and drawn from there for the
+# rest of the session (online or not).
 #
 # Rules this file keeps:
 #   * the UI never waits for a network round trip: a tile draws its monogram
 #     first and is repainted when the file lands;
-#   * one download per mark, ever, unless the cache is cleared or the file is
-#     damaged (a damaged file is deleted and re-fetched on the next run);
+#   * one download per mark per session, unless the cache is cleared or the
+#     file is damaged (a damaged file is deleted and re-fetched);
 #   * downloaded bytes are validated (magic number and size) before they are
 #     written, and never executed;
-#   * nothing outside %TEMP%\FreeMixKit\logos is written;
+#   * nothing outside the workspace logos folder is written;
 #   * failures are silent to the user -- an unreachable URL leaves the
 #     monogram in place.
 
@@ -349,6 +349,27 @@ function Test-FmkLogoPrefetchFinished {
     catch { }
     $script:FmkLogoPending = $null
     return $true
+}
+
+function Stop-FmkLogoPrefetch {
+    <# Disposes an in-flight background download runspace, e.g. on shutdown. #>
+    if (-not $script:FmkLogoPending) { return }
+    try {
+        $pending = $script:FmkLogoPending
+        if ($pending.PowerShell) {
+            try { if ($pending.Handle) { $pending.PowerShell.Stop() } } catch { }
+            try { if ($pending.Handle) { [void]$pending.PowerShell.EndInvoke($pending.Handle) } } catch { }
+            try { $pending.PowerShell.Dispose() } catch { }
+        }
+        if ($pending.Runspace) {
+            try { $pending.Runspace.Close() } catch { }
+            try { $pending.Runspace.Dispose() } catch { }
+        }
+    }
+    catch { }
+    finally {
+        $script:FmkLogoPending = $null
+    }
 }
 
 function Reset-FmkLogoMemory {

@@ -22,9 +22,10 @@ Asset sources and licences are listed in [`docs/ASSETS.md`](docs/ASSETS.md).
 - **Independent installs:** every app is its own card with a verified WinGet ID, falling back to the vendor's download page. Nothing installs another card's packages.
 - **Risk ratings:** untagged for ordinary verified installs; Low/Medium/High carry the reason, dimensions, and evidence on hover.
 - **Honest progress:** measured percentage when it exists, indeterminate when it does not, never a fabricated number.
-- **Dark, Light or System theme:** one central palette, switched live from the header and remembered in `%TEMP%\FreeMixKit\ui-state.json`; Bahnschrift headings, Segoe UI body and mono output, all shipped with Windows.
-- **List or Grid, your choice:** every card page switches between compact rows (default) and responsive logo tiles; the choice and the Software sort order persist in the same state file.
+- **Dark, Light or System theme:** one central palette, switched live from the header and remembered for the run in the ephemeral workspace's `ui-state.json`; Bahnschrift headings, Segoe UI body and mono output, all shipped with Windows.
+- **List or Grid, your choice:** every card page switches between compact rows (default) and responsive logo tiles; the choice and the Software sort order are saved in the same per-run state file.
 - **Cache card:** About > Maintenance shows the real size of FreeMixKit's own temporary downloads and clears them safely (never the log folder, never a running task, never a link target).
+- **Zero-footprint:** all downloads, caches, logs, UI state and scratch files live in one ephemeral `%TEMP%\Remix_<PID>_<id>` workspace that is deleted on exit. See [Runtime state](#runtime-state).
 - **Small-window friendly:** resizable from 720x460 up, with wrapping toolbars and cards that reflow instead of clipping.
 - **Real icons:** every card carries a vendored brand mark or a standard tool glyph; nothing is fetched at startup and missing art falls back to initials.
 - **Self-elevating:** requests admin once and relaunches with `-STA`, which the WPF UI needs.
@@ -85,7 +86,11 @@ Three rules that are load-bearing:
 - Cards and tiles carry their own size; `WrapPanel.ItemWidth`/`ItemHeight` would leave holes where filtered-out cards used to be. Software is one continuous card flow, so grid rows stay full instead of ending at every category boundary.
 - Layout and sort changes rebuild the active page; both refuse to rebuild while a module or the install queue is running, which is what stops a rebuild from re-enabling action buttons mid-task.
 
-**State lives in `%TEMP%\FreeMixKit`** (`temp/`, `logs/`, `downloads/`, `ui-state.json`) — the Windows temp folder, never a folder at a drive root. Window size, last page, per-page List/Grid choice and Software sort persistence live there; the session log is append-only and rotates at 2 MB.
+### Runtime state
+
+**Zero-footprint by design.** After the elevation/STA relaunch, the script creates one workspace under `%TEMP%` named `Remix_<PID>_<8 hex>` and puts everything it writes there: `temp/` (scratch copies, generated helper scripts, runspace bootstrap), `downloads/` (installers and archives), `logs/` (session log and CSV results), `logos/` (cached remote marks) and `ui-state.json` (window size, page, layouts, sort, theme for this run). Process `TEMP`/`TMP` are redirected into `temp/` while the app runs so external tools (winget, installers, curl, git, node, python) cannot leave scratch files in the real user temp folder either.
+
+On exit, background runspaces are disposed, pending handles are collected, and `Invoke-RemixCleanup` removes the whole workspace. Teardown runs in a `try/finally` around the core script and again from a `PowerShell.Exiting` engine-event handler as a fail-safe, and restores `TEMP`/`TMP` before deleting the folder. Library mode (background runspaces) reuses the process workspace via `$env:REMIX_WORKSPACE` and never tears it down itself. Nothing is written to the repository, CWD, `%APPDATA%`, `%LOCALAPPDATA%` or the user profile except explicit user exports: the desktop shortcut, the diagnostics Save dialog, and the system report path. The session log is append-only during a run and rotates at 2 MB; it is removed with the workspace at exit.
 
 ## Risk ratings
 
@@ -120,7 +125,7 @@ Licensing alone never makes something High. Current **Medium**: Spicetify, SpotX
 | Empty holes in the Software grid after filtering | `WrapPanel.ItemWidth`/`ItemHeight` was set; size belongs on the tile |
 | Winget not found | The script installs it via `Add-AppxPackage`; check connectivity, try `winget --version` |
 
-Logs: `%TEMP%\FreeMixKit\logs\FreeMixKit_Session.log` (rotated at 2 MB). The About page's **Share Logs** saves sanitized diagnostics for bug reports.
+Logs: `%TEMP%\Remix_<PID>_<id>\logs\FreeMixKit_Session.log` while the app runs (rotated at 2 MB); the workspace and log are deleted on exit. The About page's **Share Logs** saves sanitized diagnostics to a location you choose for bug reports.
 
 ## Contributing
 
